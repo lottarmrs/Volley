@@ -1,7 +1,7 @@
 # Compartilhamento e entrada por link
 
-Data: 2026-10-09. Desenho aprovado em conversa; especificação em revisão. A implementação
-começa depois da revisão desta especificação e do plano de execução.
+Data: 2026-10-09. Desenho e especificação aprovados em conversa. A implementação
+começa depois da revisão do plano de execução e da escolha do método pelo usuário.
 
 ## Objetivo e decisões aprovadas
 
@@ -116,7 +116,7 @@ não substitui a autorização da comunidade.
 Uma tabela própria guarda o identificador do convite, hash do token aleatório, atleta,
 comunidade, emissor, emissão, expiração, revogação e consumo por conta. O token tem pelo menos
 128 bits de entropia. O valor completo volta somente na emissão; não entra em listagens
-gerais de jogadores. A proposta de validade padrão é **7 dias**, aplicada pelo relógio do
+gerais de jogadores. A validade padrão aprovada é **7 dias**, aplicada pelo relógio do
 servidor. Há no máximo um convite vigente por ficha. Gerar outro revoga o anterior na mesma
 transação, com confirmação de que os links anteriores deixarão de funcionar.
 

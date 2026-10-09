@@ -213,6 +213,12 @@ Supabase os privilégios padrão do schema `public` concedem EXECUTE direto a `a
 ainda sondava o papel de qualquer usuário. Num Postgres puro, como o do harness, a revogação já
 valia antes; por isso só o advisor do projeto real mostrou a lacuna.
 
+`20261009215748_athlete_signup_invitations.sql` substitui a promoção por código curto por convites
+pessoais com token de 256 bits, armazenado apenas como hash, validade de sete dias e uso único.
+Dono/admin emite e revoga por RPC; o trigger de cadastro consome o convite na mesma transação da
+conta, preservando a ficha. Não aprova participação nem cria vínculo ativo. As prévias públicas
+expõem apenas nomes e contexto do convite; as tabelas de tokens permanecem privadas.
+
 3. Confirm Data API access for the exposed `public` tables. New Supabase projects may not expose newly created tables to the Data API automatically; the migrations grant access to `authenticated`, but the project Data API settings still need to expose the intended schema/tables.
 4. Fill in `.env` with your project URL and publishable key.
 5. In the app, open **Nuvem & Conta**, create an account and use _Enviar para nuvem_ / _Baixar da nuvem_ / _Sincronizar_.

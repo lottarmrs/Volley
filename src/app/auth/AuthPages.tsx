@@ -576,8 +576,9 @@ export function AuthTransitionPage() {
     const urlTarget = new URLSearchParams(location.search).get(RETURN_TO_PARAM);
     const target = isSafeReturnTo(urlTarget)
       ? urlTarget
-      : (peekReturnTo() ??
-        (from && !isAuthOnlyPath(from.pathname) ? locationReturnPath(from) : null));
+      : from && !isAuthOnlyPath(from.pathname)
+        ? locationReturnPath(from)
+        : peekReturnTo();
     rememberReturnTo(target);
     const forced = routeForAuthState(state);
     navigate(

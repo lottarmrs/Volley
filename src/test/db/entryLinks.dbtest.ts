@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { Client } from 'pg';
 import { asIdentity, asIdentityCommitting, connect, rebuildFromMigrations } from './harness';
@@ -146,6 +147,10 @@ test('pedido é idempotente, somente pending e aprovação continua criando vín
   const active = await call(user, 'request_pelada_entry', [s.session]);
   assert.equal(active.member_id, a.member_id);
   assert.equal(active.status, 'active');
+  const readable = await asIdentity(db, user, () =>
+    db.query('select id from public.communities where id=$1', [s.community]),
+  );
+  assert.deepEqual(readable.rows, [{ id: s.community }]);
   assert.equal(
     (
       await db.query(
@@ -156,6 +161,110 @@ test('pedido é idempotente, somente pending e aprovação continua criando vín
     '1',
   );
 });
+test('remoção e saída depois da aprovação tiram também o acesso target', async () => {
+  const s = await scene();
+  for (const remove of ['remove_community_member', 'leave_community']) {
+    const user = await account();
+    const receipt = await call(user, 'request_pelada_entry', [s.session]);
+    await call(s.owner, 'approve_join_request', [receipt.member_id]);
+    const rows = await db.query(
+      'select status from public.community_memberships where community_id=$1 and user_id=$2',
+      [s.community, user],
+    );
+    assert.equal(rows.rows[0]?.status, 'active');
+    await asIdentityCommitting(db, remove === 'leave_community' ? user : s.owner, async () => {
+      await db.query("select set_config('request.jwt.claims',$1,true)", [
+        JSON.stringify({
+          sub: remove === 'leave_community' ? user : s.owner,
+          role: 'authenticated',
+          aal: 'aal2',
+        }),
+      ]);
+      await db.query(`select public.${remove}($1)`, [
+        remove === 'leave_community' ? s.community : receipt.member_id,
+      ]);
+    });
+    assert.equal(
+      (
+        await db.query(
+          'select count(*)::int n from public.community_memberships where community_id=$1 and user_id=$2',
+          [s.community, user],
+        )
+      ).rows[0].n,
+      0,
+    );
+    assert.equal(
+      (
+        await asIdentity(db, user, () =>
+          db.query('select id from public.communities where id=$1', [s.community]),
+        )
+      ).rowCount,
+      0,
+    );
+  }
+});
+
+test('cargo target acompanha somente a RPC autorizada sem rebaixar admin na reaprovação', async () => {
+  const s = await scene();
+  const user = await account();
+  const receipt = await call(user, 'request_pelada_entry', [s.session]);
+  await call(s.owner, 'approve_join_request', [receipt.member_id]);
+  await asIdentityCommitting(db, s.owner, async () => {
+    await db.query("select set_config('request.jwt.claims',$1,true)", [
+      JSON.stringify({ sub: s.owner, role: 'authenticated', aal: 'aal2' }),
+    ]);
+    await db.query("select public.set_community_member_role($1,'admin')", [receipt.member_id]);
+  });
+  await call(s.owner, 'approve_join_request', [receipt.member_id]);
+  assert.equal(
+    (
+      await db.query(
+        'select role from public.community_memberships where community_id=$1 and user_id=$2',
+        [s.community, user],
+      )
+    ).rows[0]?.role,
+    'admin',
+  );
+});
+
+test('backfill recupera aprovados com vínculo e elenco, sem promover pendentes', async () => {
+  const s = await scene();
+  const user = await account();
+  const pendingUser = await account();
+  const receipt = await call(user, 'request_pelada_entry', [s.session]);
+  await call(pendingUser, 'request_pelada_entry', [s.session]);
+  await call(s.owner, 'approve_join_request', [receipt.member_id]);
+  await db.query('delete from public.community_memberships where community_id=$1 and user_id=$2', [
+    s.community,
+    user,
+  ]);
+  const migration = readFileSync(
+    'supabase/migrations/20261009224431_invited_member_target_access.sql',
+    'utf8',
+  );
+  const backfill = /do \$\$[\s\S]*?\$\$;/.exec(migration)?.[0];
+  assert.ok(backfill, 'a migration precisa recuperar aprovações anteriores');
+  await db.query(backfill);
+  assert.equal(
+    (
+      await db.query(
+        'select status from public.community_memberships where community_id=$1 and user_id=$2',
+        [s.community, user],
+      )
+    ).rows[0]?.status,
+    'active',
+  );
+  assert.equal(
+    (
+      await db.query(
+        'select count(*)::int n from public.community_memberships where community_id=$1 and user_id=$2',
+        [s.community, pendingUser],
+      )
+    ).rows[0].n,
+    0,
+  );
+});
+
 test('anônimo não pede; recusa e convite administrativo não são reabertos por nenhuma porta', async () => {
   const s = await scene();
   await assert.rejects(call(null, 'request_pelada_entry', [s.session]), { code: '42501' });

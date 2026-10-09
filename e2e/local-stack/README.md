@@ -20,3 +20,37 @@ Specs: `jornada-da-pelada` (lista, reserva, pagamento, sorteio, placar acompanha
 `liga` (6 times de 6 em pontos corridos, uma partida jogada até a classificação) e `sem-sinal`
 (placar marcado sem sinal, fechar o app sem sinal e reabrir com sinal, envio da fila quando
 volta e conflito com outra tela).
+
+## Convites e confirmação em outro navegador
+
+Com a stack existente, não reaplique o esquema inteiro nem use o harness de `test:db` aqui.
+O teste de convites usa dados exclusivos, preserva as fixtures e confirma a nova conta pelo
+link do Mailpit (`http://127.0.0.1:59324`), sem confirmação administrativa.
+
+As migrations necessárias são `20261009215748_athlete_signup_invitations.sql`,
+`20261009220121_pelada_entry_links.sql` e `20261009224431_invited_member_target_access.sql`.
+Confira se suas funções existem antes de aplicar;
+para uma instalação que ainda não as tem, use PowerShell, uma de cada vez:
+
+```powershell
+Get-Content -Raw supabase/migrations/20261009215748_athlete_signup_invitations.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
+Get-Content -Raw supabase/migrations/20261009220121_pelada_entry_links.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
+Get-Content -Raw supabase/migrations/20261009224431_invited_member_target_access.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
+docker exec supabase_db_volley-local psql -U postgres -d postgres -c "NOTIFY pgrst, 'reload schema'"
+```
+
+`supabase/config.toml` habilita confirmação de e-mail e callbacks com query nas duas origens
+da porta 3300. Depois de mudar essa configuração, reinicie somente `volley-local` com
+`npx supabase stop --project-id volley-local` e `npx supabase start --workdir e2e/local-stack`.
+O stop preserva os volumes; não use `--no-backup`, `--all` ou reset.
+
+```powershell
+node --import tsx e2e/local-stack/start-invitation-app.ts
+npx playwright test -c e2e/local-stack/playwright.config.ts convites.spec.ts
+```
+
+O launcher passa as variáveis locais apenas ao processo Vite; não sobrescreve `.env.local`.
+O teste usa contextos separados, APIs reais e consultas de leitura no Postgres 59322.
+Para perder uma resposta depois do commit, reduz o transporte do navegador, confirma o
+pedido no SQL e fecha o contexto antes da entrega. Não substitui respostas REST/Auth/RPC.
+As evidências e limites estão em `docs/verification/2026-10-09-convites.md`.

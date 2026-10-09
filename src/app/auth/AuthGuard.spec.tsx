@@ -111,6 +111,18 @@ const readyState: AuthSessionState = {
 };
 
 describe('SessionGate + AuthTransitionPage — sobrevivencia da URL no reload (F5)', () => {
+  it('reload de uma rota nova prevalece sobre retorno residual de um convite anterior', async () => {
+    localStorage.setItem('volley:auth:proxima', '/cadastro/atleta/anterior');
+    setAuthSessionState({ kind: 'initializing' });
+    const initialPath = '/comunidades/c1/desempenho?aba=historico';
+    const { rerender } = render(protectedAppTree(initialPath));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/auth/loading'));
+    setAuthSessionState(readyState);
+    rerender(protectedAppTree(initialPath));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe(initialPath));
+    expect(screen.getByText('Desempenho da comunidade')).toBeTruthy();
+    localStorage.clear();
+  });
   it('callback com armazenamento vazio preserva proxima ao passar para ficha', async () => {
     localStorage.clear();
     setAuthSessionState({ kind: 'athlete_profile', userId: 'u1', account: {} as never });

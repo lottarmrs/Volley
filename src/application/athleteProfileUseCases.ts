@@ -6,6 +6,17 @@ import { appOk, productError, technicalError, type AppResult } from './appResult
 
 export interface AthleteProfileGateway {
   update(draft: AthleteProfileDraft): Promise<AccountReadiness>;
+  readOwn(): Promise<Player | null>;
+}
+
+export async function readOwnAthleteProfile(
+  gateway: Pick<AthleteProfileGateway, 'readOwn'> = athleteProfileCloudService,
+): Promise<AppResult<Player | null>> {
+  try {
+    return appOk(await gateway.readOwn());
+  } catch (error) {
+    return technicalError('Não foi possível carregar sua ficha. Tente de novo.', error);
+  }
 }
 
 const MENSAGENS: Array<[RegExp, string]> = [
@@ -18,7 +29,7 @@ const MENSAGENS: Array<[RegExp, string]> = [
 
 export async function updateMyAthleteProfile(
   draft: AthleteProfileDraft,
-  gateway: AthleteProfileGateway = athleteProfileCloudService,
+  gateway: Pick<AthleteProfileGateway, 'update'> = athleteProfileCloudService,
 ): Promise<AppResult<AccountReadiness>> {
   const errors = validateAthleteProfile(draft);
   const primeiro = Object.values(errors)[0];

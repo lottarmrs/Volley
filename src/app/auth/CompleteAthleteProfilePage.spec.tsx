@@ -1,13 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { updateMyAthleteProfile } from '@app/athleteProfileUseCases';
+import { updateMyAthleteProfile, readOwnAthleteProfile } from '@app/athleteProfileUseCases';
 import { STORAGE_KEYS } from '@storage/localStorageRepository';
 import { CompleteAthleteProfilePage } from './CompleteAthleteProfilePage';
 
 vi.mock('@app/athleteProfileUseCases', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@app/athleteProfileUseCases')>()),
   updateMyAthleteProfile: vi.fn(),
+  readOwnAthleteProfile: vi.fn(async () => ({ ok: true, value: null })),
 }));
 const retry = vi.fn();
 const signOut = vi.fn();
@@ -22,7 +23,7 @@ function preencher() {
   fireEvent.click(screen.getByRole('radio', { name: 'Destro' }));
 }
 
-function renderAt(from?: string) {
+async function renderAt(from?: string) {
   render(
     <MemoryRouter
       initialEntries={[
@@ -36,9 +37,47 @@ function renderAt(from?: string) {
       </Routes>
     </MemoryRouter>,
   );
+  await waitFor(() => expect(screen.queryByText('Carregando sua ficha…')).toBeNull());
 }
 
 describe('CompleteAthleteProfilePage', () => {
+  it('preenche a ficha promovida e preserva opcionais ao completar somente a altura', async () => {
+    vi.mocked(readOwnAthleteProfile).mockResolvedValueOnce({
+      ok: true,
+      value: {
+        id: 'same',
+        nome: 'Bia',
+        genero: 'F',
+        posicaoPrincipal: 'central',
+        maoDominante: 'esquerda',
+        apelido: 'Bia',
+        posicoesSecundarias: ['ponteiro'],
+        status: { lesionado: true, limitacaoFisica: 'Joelho' },
+        alturaCm: undefined,
+      } as never,
+    });
+    vi.mocked(updateMyAthleteProfile).mockResolvedValue({ ok: true, value: 'ready' });
+    await renderAt();
+    await waitFor(() =>
+      expect(screen.getByRole('radio', { name: 'Feminino' })).toHaveProperty('checked', true),
+    );
+    fireEvent.change(screen.getByLabelText('Altura (cm)'), { target: { value: '178' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    await waitFor(() =>
+      expect(updateMyAthleteProfile).toHaveBeenCalledWith(
+        expect.objectContaining({
+          genero: 'F',
+          posicaoPrincipal: 'central',
+          maoDominante: 'esquerda',
+          apelido: 'Bia',
+          alturaCm: 178,
+          posicoesSecundarias: ['ponteiro'],
+          lesionado: true,
+          limitacaoFisica: 'Joelho',
+        }),
+      ),
+    );
+  });
   beforeEach(() => {
     vi.mocked(updateMyAthleteProfile).mockReset();
     retry.mockReset();
@@ -46,9 +85,9 @@ describe('CompleteAthleteProfilePage', () => {
     localStorage.clear();
   });
 
-  it('da para sair da conta sem preencher a ficha', () => {
+  it('da para sair da conta sem preencher a ficha', async () => {
     signOut.mockResolvedValue(undefined);
-    renderAt();
+    await renderAt();
     fireEvent.click(screen.getByRole('button', { name: /sair da conta/i }));
     expect(signOut).toHaveBeenCalledTimes(1);
     expect(updateMyAthleteProfile).not.toHaveBeenCalled();
@@ -63,7 +102,7 @@ describe('CompleteAthleteProfilePage', () => {
       ]),
     );
     vi.mocked(updateMyAthleteProfile).mockResolvedValue({ ok: true, value: 'ready' });
-    renderAt();
+    await renderAt();
     preencher();
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     await waitFor(() => expect(retry).toHaveBeenCalled());
@@ -77,15 +116,15 @@ describe('CompleteAthleteProfilePage', () => {
 
   it('sem copia local, salvar nao cria uma', async () => {
     vi.mocked(updateMyAthleteProfile).mockResolvedValue({ ok: true, value: 'ready' });
-    renderAt();
+    await renderAt();
     preencher();
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     await waitFor(() => expect(retry).toHaveBeenCalled());
     expect(localStorage.getItem(STORAGE_KEYS.players)).toBeNull();
   });
 
-  it('continuar fica desabilitado ate os quatro obrigatorios', () => {
-    renderAt();
+  it('continuar fica desabilitado ate os quatro obrigatorios', async () => {
+    await renderAt();
     const continuar = screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement;
     expect(continuar.disabled).toBe(true);
     preencher();
@@ -96,7 +135,7 @@ describe('CompleteAthleteProfilePage', () => {
 
   it('salva, atualiza a sessao e segue para o destino guardado', async () => {
     vi.mocked(updateMyAthleteProfile).mockResolvedValue({ ok: true, value: 'ready' });
-    renderAt('/convite/ABC');
+    await renderAt('/convite/ABC');
     preencher();
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     await waitFor(() => expect(retry).toHaveBeenCalled());
@@ -113,7 +152,7 @@ describe('CompleteAthleteProfilePage', () => {
         message: 'Precisamos de conexão para salvar sua ficha.',
       },
     } as never);
-    renderAt();
+    await renderAt();
     preencher();
     fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
     expect(await screen.findByRole('alert')).toBeTruthy();

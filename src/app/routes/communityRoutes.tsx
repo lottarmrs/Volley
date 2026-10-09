@@ -32,6 +32,7 @@ import { CommunityAreaTabs } from '../../components/community/areas/CommunityAre
 import { CommunityRulesArea } from '../../components/community/areas/CommunityRulesArea';
 import { CommunityDataArea } from '../../components/community/areas/CommunityDataArea';
 import { CommunityGuestsArea } from '../../components/community/areas/CommunityGuestsArea';
+import { AthleteSignupInvitePanel } from '../../components/community/AthleteSignupInvitePanel';
 import { CommunityLeaguesArea } from '../../components/community/areas/CommunityLeaguesArea';
 import { CommunityOverviewArea } from '../../components/community/areas/CommunityOverviewArea';
 import { CommunityRankingArea } from '../../components/community/areas/CommunityRankingArea';
@@ -254,6 +255,19 @@ export function CommunityGuestsRoute() {
         <CommunityGuestsArea
           guests={guests}
           noCloud={noCloud}
+          inviteSlot={(guest) => (
+            <AthleteSignupInvitePanel
+              communityId={community.cloudId ?? ''}
+              playerId={guest.cloudId ?? ''}
+              canIssue={
+                permissions.canManageMembers &&
+                !noCloud &&
+                guest.ativo !== false &&
+                !guest.deletedAt &&
+                !guest.userId
+              }
+            />
+          )}
           isOwner={permissions.canDeleteCommunity}
           onSave={(input) =>
             play.saveGuestPlayer({

@@ -4,6 +4,7 @@ import {
   applyAthleteDraftToOwnPlayer,
   applyAthleteDraftToPlayer,
   updateMyAthleteProfile,
+  readOwnAthleteProfile,
 } from './athleteProfileUseCases';
 
 const draft = {
@@ -14,6 +15,26 @@ const draft = {
   apelido: 'Zé',
   posicoesSecundarias: [],
 };
+
+test('leitura da ficha própria usa gateway e preserva ficha ou ausência', async () => {
+  const player = { id: 'same', nome: 'Bia' } as never;
+  assert.deepEqual(await readOwnAthleteProfile({ readOwn: async () => player }), {
+    ok: true,
+    value: player,
+  });
+  assert.deepEqual(await readOwnAthleteProfile({ readOwn: async () => null }), {
+    ok: true,
+    value: null,
+  });
+  const result = await readOwnAthleteProfile({
+    readOwn: async () => {
+      throw new Error('SQL');
+    },
+  });
+  assert.equal(result.ok, false);
+  if (!result.ok)
+    assert.equal(result.error.message, 'Não foi possível carregar sua ficha. Tente de novo.');
+});
 
 test('valida antes de chamar o servidor', async () => {
   let chamou = false;

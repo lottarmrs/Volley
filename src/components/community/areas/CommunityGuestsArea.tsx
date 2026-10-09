@@ -57,6 +57,7 @@ export interface CommunityGuestsAreaProps {
   initialEditingId?: string | null;
   onCloseEditor?: () => void;
   onAvatarApplied?: (playerId: string, url: string) => void;
+  inviteSlot?: (guest: Player) => ReactNode;
 }
 
 const GuestEditor: FC<{
@@ -67,7 +68,17 @@ const GuestEditor: FC<{
   onDeactivate: CommunityGuestsAreaProps['onDeactivate'];
   onReactivate: CommunityGuestsAreaProps['onReactivate'];
   onAvatarApplied?: CommunityGuestsAreaProps['onAvatarApplied'];
-}> = ({ guest, noCloud, onBack, onSave, onDeactivate, onReactivate, onAvatarApplied }) => {
+  inviteSlot?: CommunityGuestsAreaProps['inviteSlot'];
+}> = ({
+  guest,
+  noCloud,
+  onBack,
+  onSave,
+  onDeactivate,
+  onReactivate,
+  onAvatarApplied,
+  inviteSlot,
+}) => {
   const [nome, setNome] = useState(guest?.nome ?? '');
   const [draft, setDraft] = useState<AthleteProfileDraft>(
     guest ? draftFromPlayer(guest) : EMPTY_DRAFT,
@@ -144,6 +155,7 @@ const GuestEditor: FC<{
           onApplied={(url) => onAvatarApplied?.(guest.id, url)}
         />
       )}
+      {guest && inviteSlot?.(guest)}
 
       <div className="form-control">
         <label className={`${labelClasses} pb-1`} htmlFor="convidado-nome">
@@ -254,6 +266,7 @@ export const CommunityGuestsArea: FC<CommunityGuestsAreaProps> = ({
   initialEditingId,
   onCloseEditor,
   onAvatarApplied,
+  inviteSlot,
 }) => {
   const convidadoAusente =
     !!initialEditingId && !guests.some((item) => item.id === initialEditingId);
@@ -315,6 +328,7 @@ export const CommunityGuestsArea: FC<CommunityGuestsAreaProps> = ({
         onDeactivate={onDeactivate}
         onReactivate={onReactivate}
         onAvatarApplied={onAvatarApplied}
+        inviteSlot={inviteSlot}
       />
     );
   }

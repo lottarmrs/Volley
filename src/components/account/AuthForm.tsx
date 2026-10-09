@@ -53,6 +53,7 @@ export interface AuthFormProps {
   signupOptions?: SignupOptions;
   signupLabel?: string;
   signinTo?: string;
+  signupTo?: string;
 }
 
 export function AuthForm({
@@ -66,6 +67,7 @@ export function AuthForm({
   signupOptions,
   signupLabel = 'Criar conta',
   signinTo,
+  signupTo,
 }: AuthFormProps) {
   const isSignUp = mode === 'signup';
   const [email, setEmail] = useState('');
@@ -265,7 +267,7 @@ export function AuthForm({
           <LogIn className="w-4 h-4" /> Entrar
         </Link>
         <Link
-          to={withReturnTo('/cadastro', signupOptions?.returnTo)}
+          to={signupTo ?? withReturnTo('/cadastro', signupOptions?.returnTo)}
           className={`py-3 rounded-2xl transition-all duration-200 flex items-center justify-center gap-2 ${
             isSignUp
               ? 'bg-primary text-primary-content shadow-md font-bold'
@@ -512,7 +514,7 @@ export function AuthForm({
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-base-content/40 hover:text-base-content transition-colors p-1"
+                className="absolute right-1 top-1/2 -translate-y-1/2 text-base-content/70 hover:text-base-content transition-colors min-h-11 min-w-11 flex items-center justify-center"
                 title={showPassword ? 'Ocultar senha' : 'Exibir senha'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -560,7 +562,7 @@ export function AuthForm({
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-base-content/40 hover:text-base-content transition-colors p-1"
+                  className="absolute right-1 top-1/2 -translate-y-1/2 text-base-content/70 hover:text-base-content transition-colors min-h-11 min-w-11 flex items-center justify-center"
                   title={showConfirmPassword ? 'Ocultar senha' : 'Exibir senha'}
                 >
                   {showConfirmPassword ? (

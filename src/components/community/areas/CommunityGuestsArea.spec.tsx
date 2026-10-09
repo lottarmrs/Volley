@@ -37,6 +37,12 @@ function renderArea(overrides: Partial<ComponentProps<typeof CommunityGuestsArea
 }
 
 describe('CommunityGuestsArea', () => {
+  it('mostra o slot de convite somente no editor da ficha existente', () => {
+    renderArea({ inviteSlot: (guest) => <p>Convite para {guest.nome}</p> });
+    expect(screen.queryByText('Convite para Zé')).toBeNull();
+    fireEvent.click(screen.getByText('Zé'));
+    expect(screen.getByText('Convite para Zé')).toBeTruthy();
+  });
   it('lista só os convidados recebidos, com o botão de cadastrar', () => {
     renderArea();
 

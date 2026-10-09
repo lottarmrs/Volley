@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router';
 import { AppShell } from './AppShell';
 import { AccountGate, SessionGate } from './auth/AuthGuard';
 import { CompleteAthleteProfilePage } from './auth/CompleteAthleteProfilePage';
+import { AthleteInviteSignupPage } from './auth/AthleteInviteSignupPage';
 import { CommunityInviteRoute } from './routes/CommunityInviteRoute';
 import { CommunityDrawRoute } from './routes/CommunityDrawRoute';
 import { QuickStartRoute, SessionRecapRoute } from './routes/onboardingRoutes';
@@ -59,6 +60,7 @@ export function AppRouter() {
     <Routes>
       <Route path="/entrar" element={<LoginPage mode="signin" />} />
       <Route path="/cadastro" element={<LoginPage mode="signup" />} />
+      <Route path="/cadastro/atleta/:token" element={<AthleteInviteSignupPage />} />
       <Route path="/recuperar-senha" element={<PasswordRecoveryPage />} />
       <Route path="/auth/callback" element={<AuthTransitionPage />} />
       <Route path="/auth/loading" element={<AuthTransitionPage />} />

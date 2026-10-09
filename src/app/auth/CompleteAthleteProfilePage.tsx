@@ -1,8 +1,16 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ClipboardList, LogOut } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router';
-import { applyAthleteDraftToOwnPlayer, updateMyAthleteProfile } from '@app/athleteProfileUseCases';
-import { validateAthleteProfile, type AthleteProfileDraft } from '@domain/athleteProfile';
+import {
+  applyAthleteDraftToOwnPlayer,
+  updateMyAthleteProfile,
+  readOwnAthleteProfile,
+} from '@app/athleteProfileUseCases';
+import {
+  draftFromPlayer,
+  validateAthleteProfile,
+  type AthleteProfileDraft,
+} from '@domain/athleteProfile';
 import type { Player } from '@shared/types';
 import { loadFromStorage, saveToStorage, STORAGE_KEYS } from '@storage/localStorageRepository';
 import { AthleteProfileForm } from '../../components/player/AthleteProfileForm';
@@ -32,6 +40,26 @@ export function CompleteAthleteProfilePage() {
   const [draft, setDraft] = useState(VAZIO);
   const [erro, setErro] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
+  const edited = useRef(false);
+  const [loading, setLoading] = useState(true);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setReadError(null);
+    void readOwnAthleteProfile().then((result) => {
+      if (!active) return;
+      if (result.ok) {
+        if (result.value && !edited.current)
+          setDraft({ ...draftFromPlayer(result.value), apelido: result.value.apelido ?? '' });
+      } else setReadError(result.error.message);
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [session?.user?.id, attempt]);
   const completo = Object.keys(validateAthleteProfile(draft)).length === 0;
 
   return (
@@ -52,17 +80,37 @@ export function CompleteAthleteProfilePage() {
           </p>
         </div>
 
+        {loading && (
+          <p role="status" className="text-sm">
+            Carregando sua ficha…
+          </p>
+        )}
+        {readError && (
+          <div className="space-y-2">
+            <p role="alert">{readError}</p>
+            <button
+              type="button"
+              className="btn btn-ghost min-h-11"
+              onClick={() => setAttempt((x) => x + 1)}
+            >
+              Tentar de novo
+            </button>
+          </div>
+        )}
         <AthleteProfileForm
           value={draft}
-          onChange={setDraft}
+          onChange={(value) => {
+            edited.current = true;
+            setDraft(value);
+          }}
           serverError={erro}
-          disabled={salvando}
+          disabled={salvando || loading || !!readError}
         />
 
         <button
           type="button"
           className="btn btn-primary w-full rounded-2xl font-bold uppercase tracking-wider shadow-lg shadow-primary/20 text-sm h-12"
-          disabled={!completo || salvando}
+          disabled={!completo || salvando || loading || !!readError}
           onClick={async () => {
             setSalvando(true);
             setErro(null);

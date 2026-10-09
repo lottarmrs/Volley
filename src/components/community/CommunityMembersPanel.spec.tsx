@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Community, CommunityMember } from '../../types';
 import { CommunityMembersPanel } from './CommunityMembersPanel';
+import { shareMessage } from '@logic/share';
+vi.mock('@logic/share', () => ({ shareMessage: vi.fn(async () => 'shared') }));
 import { playerCloudService } from '@infra/supabase/playerCloudService';
 
 vi.mock('@infra/supabase/playerCloudService', () => ({
@@ -88,6 +90,26 @@ beforeEach(() => {
   setEvaluatorMock.mockReset();
   listEvaluatorsMock.mockResolvedValue({ ok: true, value: [] });
   setEvaluatorMock.mockResolvedValue({ ok: true, value: undefined });
+});
+
+it('compartilha o código existente por URL sem gerar outro código', async () => {
+  mockUseCommunityMembers([member({ userId: 'owner', role: 'owner' })]);
+  render(
+    <CommunityMembersPanel
+      community={{ ...community, joinCode: 'AB12' }}
+      currentUserId="owner"
+      isSupabaseConfigured
+    />,
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Compartilhar link' }));
+  await waitFor(() =>
+    expect(shareMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ text: expect.stringContaining('/convite/AB12') }),
+    ),
+  );
+  expect(
+    useCommunityMembersMock.mock.results.at(-1)?.value.generateJoinCode,
+  ).not.toHaveBeenCalled();
 });
 
 /** Tirar passa por confirmacao; dar, nao. */

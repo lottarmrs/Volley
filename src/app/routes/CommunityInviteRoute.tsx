@@ -1,69 +1,55 @@
-import { useCallback, useEffect, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router';
-import { resolveCommunityInviteState } from '@app/communityInviteUseCases';
-import {
-  previewCommunityJoinByCodeQuery,
-  requestCommunityJoinByCodeCommand,
-  type CommunityJoinPreview,
-} from '@app/communityMembershipUseCases';
-import { CommunityInviteView } from '../../components/community/CommunityInviteView';
+import { useLocation, useParams, useSearchParams } from 'react-router';
+import { useEntryInvite } from '@hooks/useEntryInvite';
+import { locationReturnPath, withReturnTo } from '@app/authReturnTo';
+import { manualEntryReturnTo } from '@app/signupEntryIntent';
+import { EntryInviteView } from '../../components/community/EntryInviteView';
+import { isSupabaseConfigured } from '../../lib/supabaseClient';
+import { useAuthSession } from '../auth/useAuthSession';
+import { AccountRequiredView } from '../../components/onboarding/AccountRequiredView';
 
-/**
- * Vive FORA do `CommunityShell` de proposito: quem chega por um link do
- * WhatsApp nao e do grupo, a comunidade nao esta neste aparelho, e o shell
- * redirecionava para /comunidades antes de qualquer coisa.
- */
 export function CommunityInviteRoute() {
-  const { codigo } = useParams();
-  const [searchParams] = useSearchParams();
-  const sessionId = searchParams.get('pelada');
-
-  const [preview, setPreview] = useState<CommunityJoinPreview | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [justRequested, setJustRequested] = useState(false);
-
-  useEffect(() => {
-    if (!codigo) {
-      setLoading(false);
-      return;
-    }
-    let vivo = true;
-    setLoading(true);
-    void previewCommunityJoinByCodeQuery({ code: codigo }).then((resultado) => {
-      if (!vivo) return;
-      if (resultado.ok) setPreview(resultado.value.community);
-      else setError(resultado.error.message);
-      setLoading(false);
-    });
-    return () => {
-      vivo = false;
-    };
-  }, [codigo]);
-
-  const pedir = useCallback(async () => {
-    if (!codigo) return;
-    setBusy(true);
-    setError(null);
-    const resultado = await requestCommunityJoinByCodeCommand({ code: codigo });
-    setBusy(false);
-    if (resultado.ok) {
-      setJustRequested(true);
-      return;
-    }
-    setError(resultado.error.message);
-  }, [codigo]);
-
-  const state = resolveCommunityInviteState({
-    loading,
-    preview,
-    error,
-    justRequested,
-    sessionId,
-  });
-
-  return <CommunityInviteView state={state} busy={busy} onRequest={() => void pedir()} />;
+  const location = useLocation();
+  const { state } = useAuthSession();
+  if (!isSupabaseConfigured)
+    return state.kind === 'anonymous' ? (
+      <AccountRequiredView pathname={locationReturnPath(location)} />
+    ) : (
+      <EntryInviteView
+        state={{ kind: 'invalid' }}
+        busy={false}
+        onRequest={() => {}}
+        onRetry={() => {}}
+      />
+    );
+  return <CloudCommunityInvite />;
 }
-
+function CloudCommunityInvite() {
+  const { codigo = '' } = useParams();
+  const [params] = useSearchParams();
+  const location = useLocation();
+  const sessionId = params.get('pelada') || undefined;
+  const { state, busy, request, retry } = useEntryInvite({
+    kind: 'community',
+    code: codigo,
+    ...(sessionId ? { sessionId } : {}),
+  });
+  const path = locationReturnPath(location);
+  const p = 'preview' in state ? state.preview : null;
+  const to = p
+    ? p.sessionId
+      ? `/comunidades/${encodeURIComponent(p.communityRouteId)}/sessoes/${encodeURIComponent(p.sessionId)}/inscricao`
+      : `/comunidades/${encodeURIComponent(p.communityRouteId)}`
+    : undefined;
+  return (
+    <EntryInviteView
+      state={state}
+      busy={busy}
+      onRequest={() => void request()}
+      onRetry={() => void retry()}
+      signupTo={withReturnTo('/cadastro', path)}
+      signinTo={withReturnTo('/entrar', manualEntryReturnTo(path))}
+      continueTo={to}
+    />
+  );
+}
 export default CommunityInviteRoute;

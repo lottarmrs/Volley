@@ -16,6 +16,11 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { AuthForm } from '../../components/account/AuthForm';
+import { parseSharedEntryTarget } from '@app/signupEntryIntent';
+import { readEntry } from '@app/invitationUseCases';
+import type { EntryPreview } from '@shared/types';
+import { EntryInviteView } from '../../components/community/EntryInviteView';
+import { resolveEntryState } from '@app/entryState';
 import type { MfaEnrollment } from '@app/authClient';
 import { useAuthSession } from './useAuthSession';
 import { resolveTransitionDestination, routeForAuthState, isAuthOnlyPath } from './authRoutes';
@@ -140,6 +145,37 @@ export function LoginPage({ mode }: { mode: 'signin' | 'signup' }) {
   const location = useLocation();
   const { state, authClient } = useAuthSession();
   const googleEnabled = useGoogleAuthEnabled(authClient.isGoogleEnabled);
+  const returnTo = resolveReturnTo({
+    search: location.search,
+    locationState: location.state,
+    consume: false,
+  });
+  const explicitContext =
+    new URLSearchParams(location.search).has(RETURN_TO_PARAM) || Boolean(location.state?.from);
+  const target = mode === 'signup' && explicitContext ? parseSharedEntryTarget(returnTo) : null;
+  const targetKey = target ? JSON.stringify(target) : null;
+  const [entry, setEntry] = useState<{
+    key: string;
+    preview: EntryPreview | null;
+    error: string | null;
+  } | null>(null);
+  const [entryAttempt, setEntryAttempt] = useState(0);
+  useEffect(() => {
+    if (!target || !targetKey) return;
+    let active = true;
+    setEntry(null);
+    void readEntry(target).then((result) => {
+      if (!active) return;
+      setEntry({
+        key: targetKey,
+        preview: result.ok ? result.value : null,
+        error: result.ok ? null : result.error.message,
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [targetKey, entryAttempt]);
 
   // Quem chegou por um link compartilhado passa por aqui antes do e-mail de
   // confirmacao, que abre outra aba e apaga tudo que estiver so na memoria.
@@ -164,6 +200,29 @@ export function LoginPage({ mode }: { mode: 'signin' | 'signup' }) {
       { replace: true },
     );
   }, [state, navigate, location.state, location.search]);
+  if (target && entry?.key !== targetKey)
+    return (
+      <EntryInviteView
+        state={{ kind: 'loading' }}
+        busy={false}
+        onRequest={() => {}}
+        onRetry={() => {}}
+      />
+    );
+  if (target && entry && (entry.error || !entry.preview || !entry.preview.canRequest))
+    return (
+      <EntryInviteView
+        state={resolveEntryState({
+          preview: entry.preview,
+          authReady: false,
+          loading: false,
+          readError: entry.error,
+        })}
+        busy={false}
+        onRequest={() => {}}
+        onRetry={() => setEntryAttempt((x) => x + 1)}
+      />
+    );
   return (
     <div className="min-h-screen bg-base-100 flex flex-col justify-center items-center p-4 relative overflow-hidden">
       {/* Background ambient lighting effects */}
@@ -184,18 +243,31 @@ export function LoginPage({ mode }: { mode: 'signin' | 'signup' }) {
       </div>
 
       <div className="w-full z-10">
+        {entry?.key === targetKey && entry.preview && (
+          <header className="mx-auto max-w-md space-y-2 px-4 pb-5">
+            <h1 className="text-xl font-bold break-words">{entry.preview.communityName}</h1>
+            {entry.preview.sessionName && (
+              <p className="text-lg font-semibold break-words">{entry.preview.sessionName}</p>
+            )}
+            <p className="text-sm">
+              Depois do cadastro, seu pedido de entrada será enviado para aprovação.
+            </p>
+          </header>
+        )}
         <AuthForm
           mode={mode}
           loading={false}
           onSignIn={authClient.signIn}
           onSignUp={authClient.signUp}
           signupOptions={{
+            ...(target && entry?.preview?.canRequest ? { entryIntent: target } : {}),
             returnTo: resolveReturnTo({
               search: location.search,
               locationState: location.state,
               consume: false,
             }),
           }}
+          signupLabel={target ? 'Criar conta e solicitar entrada' : undefined}
           onGoogle={authClient.signInWithGoogle}
           googleEnabled={googleEnabled}
           onForgotPassword={() => navigate('/recuperar-senha')}

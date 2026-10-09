@@ -734,9 +734,9 @@ describe('AppRouter — wizard e sessão ativa', () => {
   it('a rota do convite existe e vive fora do shell da comunidade', async () => {
     renderApp('/convite/AB12CD');
 
-    // Sem o preview a tela decide "convite fora do ar"; o que importa aqui e
-    // que a rota nao redirecionou para /comunidades como fazia antes.
-    expect(await screen.findByRole('status')).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { name: 'Este convite não está disponível' }),
+    ).toBeTruthy();
   });
 
   it('sem conta, o convite tambem leva o destino para o cadastro', async () => {

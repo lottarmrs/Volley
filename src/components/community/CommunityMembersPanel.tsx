@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
+import { shareMessage } from '@logic/share';
 import {
   Cloud,
   RefreshCw,
@@ -141,6 +142,8 @@ export function CommunityMembersPanel({
   const [busy, setBusy] = useState(false);
   const [joinCode, setJoinCode] = useState<string | null>(community.joinCode ?? null);
   const [copied, setCopied] = useState(false);
+  const sharing = useRef(false);
+  const [shareBusy, setShareBusy] = useState(false);
   const [confirmacao, setConfirmacao] = useState<{
     titulo: string;
     descricao: string;
@@ -413,6 +416,27 @@ export function CommunityMembersPanel({
               <button type="button" onClick={handleCopy} className="btn btn-sm btn-outline">
                 {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                 {copied ? 'Copiado' : 'Copiar'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary min-h-11"
+                disabled={busy || shareBusy}
+                onClick={async () => {
+                  if (sharing.current) return;
+                  sharing.current = true;
+                  setShareBusy(true);
+                  try {
+                    await shareMessage({
+                      title: community.name,
+                      text: `Venha para ${community.name}. Solicite entrada pelo link:\n${window.location.origin}/convite/${encodeURIComponent(joinCode)}`,
+                    });
+                  } finally {
+                    sharing.current = false;
+                    setShareBusy(false);
+                  }
+                }}
+              >
+                Compartilhar link
               </button>
               <button
                 type="button"

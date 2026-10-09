@@ -104,7 +104,7 @@ test('o link e absoluto, para sobreviver ao WhatsApp', () => {
   assert.ok(texto.includes('https://'), 'um caminho relativo nao vira link no aplicativo');
 });
 
-test('a mensagem oferece o convite para quem ainda nao e do grupo', () => {
+test('a mensagem usa o mesmo link principal também para quem não é do grupo', () => {
   const texto = buildRegistrationShareMessage({
     sessionName: 'Pelada de quinta',
     sessionDate: '2026-10-01',
@@ -114,8 +114,9 @@ test('a mensagem oferece o convite para quem ainda nao e do grupo', () => {
     inviteUrl: 'https://exemplo.test/convite/AB12CD?pelada=s1',
   });
 
-  assert.match(texto, /ainda n[ãa]o é do grupo/i);
-  assert.match(texto, /https:\/\/exemplo\.test\/convite\/AB12CD\?pelada=s1/);
+  assert.equal((texto.match(/https:\/\//g) ?? []).length, 1);
+  assert.match(texto, /comunidades\/c1\/sessoes\/s1\/inscricao/);
+  assert.doesNotMatch(texto, /convite\/AB12CD/);
 });
 
 test('sem codigo de convite a mensagem nao promete um caminho que nao existe', () => {

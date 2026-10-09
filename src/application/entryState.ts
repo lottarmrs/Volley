@@ -1,7 +1,8 @@
 import type { EntryPreview } from '@shared/types';
 
 export type EntryState =
-  | { kind: 'loading' | 'invalid' }
+  | { kind: 'loading' }
+  | { kind: 'invalid' }
   | { kind: 'readError'; message: string }
   | {
       kind: 'signup' | 'canRequest' | 'pending' | 'member' | 'blocked' | 'unavailable';

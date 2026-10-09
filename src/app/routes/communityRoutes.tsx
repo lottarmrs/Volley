@@ -33,6 +33,7 @@ import { CommunityRulesArea } from '../../components/community/areas/CommunityRu
 import { CommunityDataArea } from '../../components/community/areas/CommunityDataArea';
 import { CommunityGuestsArea } from '../../components/community/areas/CommunityGuestsArea';
 import { AthleteSignupInvitePanel } from '../../components/community/AthleteSignupInvitePanel';
+import {locationReturnPath} from '@app/authReturnTo';
 import { CommunityLeaguesArea } from '../../components/community/areas/CommunityLeaguesArea';
 import { CommunityOverviewArea } from '../../components/community/areas/CommunityOverviewArea';
 import { CommunityRankingArea } from '../../components/community/areas/CommunityRankingArea';
@@ -70,7 +71,7 @@ export function CommunityShell() {
     // /comunidades so troca um muro por outro e apaga de que pelada se tratava
     // -- exatamente o que um link compartilhado carrega.
     if (isGuestAccess(authState)) {
-      return <AccountRequiredView pathname={location.pathname} />;
+      return <AccountRequiredView pathname={locationReturnPath(location)} />;
     }
     return <Navigate to={resolution.to} replace />;
   }

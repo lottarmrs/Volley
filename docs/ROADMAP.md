@@ -108,27 +108,29 @@ são três frases.
 Banco verificado em 2026-10-09: `preview_pelada_entry` resolve comunidade por id cloud ou local,
 valida a sessão e entrega contexto mínimo. Pedidos por qualquer porta preservam pending/active e
 recusam rejected/invited ou banimento. Convite pessoal consumido autoriza somente sua própria conta;
-a aprovação continua separada. `entryLinks.dbtest.ts` guarda essas regras. A integração das rotas
-descritas abaixo ainda está sendo substituída nesta execução.
+a aprovação continua separada. `entryLinks.dbtest.ts` guarda essas regras. A chegada pública
+está integrada e testada por specs e bancadas; a prova com Auth/API reais segue em execução.
 
 ```
 WhatsApp → /comunidades/:c/sessoes/:s/inscricao
 ```
 
-**O que funciona hoje** (depois de 2026-09-24): quem **já é da comunidade**,
-mesmo sem a pelada neste aparelho, abre a lista. A tela se vira com o id da
-URL, que para sessão target é o próprio id de nuvem.
+**O que funciona hoje** (2026-10-09): `PeladaEntryGate` recebe o link antes de
+`CommunityShell`. Quem já é da comunidade aguarda o cache atualizado e abre a lista;
+id cloud é traduzido para a rota local, preservando query e fragmento.
 
-**Quem não é do grupo** segue para `/convite/:codigo?pelada=:id`, que vive fora
-do `CommunityShell` justamente porque a comunidade não está no aparelho dela.
-Pede entrada em um toque e, depois de aprovada, cai na pelada que motivou o
-link. A mensagem de compartilhar carrega os dois endereços.
+**Quem não é do grupo** vê o contexto e solicita entrada pelo mesmo link principal.
+O cadastro contextual transmite a intenção e envia uma vez quando a conta fica pronta;
+signin mantém a ação explícita. `/convite/:codigo?pelada=:id` continua compatível e
+confere no servidor que a sessão pertence à comunidade. A mensagem de compartilhar
+carrega somente o link principal.
 
 **Nome e data** vêm do quadro desde a migration `registration_board_session_facts`:
 quem chega pelo link vê a pelada inteira, não um cabeçalho vazio.
 
-**O que ainda não funciona:** o atleta aprovado ainda precisa de ficha de atleta
-e de entrar no elenco (fatia 3), e ninguém o avisa disso na hora.
+**Aprovação:** continua concedendo vínculo ativo e assento no elenco pela função existente.
+Pedido não reserva vaga. Cadastro por convite pessoal preserva a ficha e completa somente
+os dados faltantes. Falha de leitura ou envio preserva o destino e oferece retry.
 
 ### 2.4 Entrar na comunidade
 

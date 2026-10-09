@@ -36,8 +36,8 @@ Em toda etapa, quatro famílias, nesta ordem:
 | # | Pergunta | Resposta |
 |---|----------|----------|
 | 0.1 | Dá para usar sem conta? | ✅ Sim. `resolveAccessLevel` → `guest`; sortear e marcar ponto são locais. |
-| 0.2 | E se a pessoa veio de um link de pelada? | ✅ Vê o convite com o nome do grupo, e o botão de criar conta carrega o destino de volta. |
-| 0.3 | E sem internet? | ✅ Funciona inteiro: nada aqui toca a nuvem. |
+| 0.2 | E se a pessoa veio de um link de pelada? | ✅ A chegada pública consulta o contexto mínimo antes de abrir a comunidade. Cadastro carrega o destino completo; entrar com conta existente conserva o pedido manual. Membro aguarda a atualização do cache antes do shell (`PeladaEntryGate`, `useEntryInvite`, specs e bancada `entrada-pelada`). ❓ Prova com Auth real ainda em execução. |
+| 0.3 | E sem internet? | ✅ Sortear e marcar localmente continuam disponíveis. Convites e pedidos online exigem conexão e oferecem recuperação; não ficam em fila (`invitationUseCases.test.ts`). |
 | 0.4 | A pessoa entende que está em modo local? | ❓ **Aberta.** Não verifiquei se a interface diz isso em algum lugar. |
 
 ---
@@ -105,7 +105,7 @@ Uma pessoa só joga quando tem **três**, e elas são independentes:
 | 3.10 | Duplicar a comunidade leva o elenco? | Não, desde 2026-09-29: copia só nome e regras (`CommunityDataArea.spec.tsx`). O elenco da nova se monta de novo — convidados cadastrados lá, contas pelo convite. |
 | 3.11 | Como quem organiza compartilha a pelada? | ✅ "Compartilhar pelada" chama o menu do aparelho no toque. Se não houver menu ou ele recusar, a folha do app oferece copiar a mensagem inteira ou abrir WhatsApp por um novo toque; cancelar não abre outra folha. Specs de `share`, `exporters`, `ShareActions` e `ShareFallbackSheet`; bancada `preview/compartilhar.html`. ❓ Menu nativo em celular físico ainda não conferido. |
 | 3.12 | O cadastro de convidado preserva sua ficha? | ✅ No Postgres do Docker, o convite pessoal de sete dias promove o mesmo id e preserva dados, avaliações versionadas e histórico. Dono/admin gera na ficha e compartilha por um novo toque; reemissão confirma a revogação. `/cadastro/atleta/:token` valida o contexto e só permite cadastro por e-mail/senha. A ficha própria carrega os dados existentes antes de salvar, preservando opcionais (`athleteSignupInvites.dbtest.ts`, specs de cadastro e ficha, bancada `cadastro-atleta`). Não concede participação nem vínculo ativo. ❓ Percurso com Auth e tela reais ainda em implementação. |
-| 3.13 | Um pedido recusado pode ser reaberto por outro link? | ✅ Não: código, pelada e convite pessoal consumido usam a mesma regra. Recusa, convite administrativo e banimento bloqueiam o pedido; pendente/ativo preservam seu recibo. Prévia pública confere comunidade/sessão e não revela código, PIX nem elenco (`entryLinks.dbtest.ts`). ❓ Integração das telas ainda em implementação. |
+| 3.13 | Um pedido recusado pode ser reaberto por outro link? | ✅ Não: código, pelada e convite pessoal consumido usam a mesma regra. Recusa, convite administrativo e banimento bloqueiam o pedido; pendente/ativo preservam seu recibo. Prévia pública confere comunidade/sessão e não revela código, PIX nem elenco (`entryLinks.dbtest.ts`). A tela distingue falha de leitura e pedido, relê ao foco e só envia automaticamente após cadastro contextual correspondente (`useEntryInvite.spec.tsx`). ❓ API/Auth reais ainda em execução. |
 
 ---
 

@@ -8,6 +8,7 @@ import { AthleteSignupInvitePanel } from '../src/components/community/AthleteSig
 import { AthleteProfileForm } from '../src/components/player/AthleteProfileForm';
 import { draftFromPlayer } from '../src/domain/athleteProfile';
 import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import '../src/index.css';
 
 const i = Number(new URLSearchParams(location.search).get('i') ?? 0);
@@ -48,7 +49,19 @@ const gateway: InvitationGateway = {
     expiresAt: '2026-10-16T18:00:00Z',
   }),
   revokeAthlete: async () => {},
-  previewEntry: async () => null,
+  previewEntry: async () => ({
+    communityId: 'c',
+    communityRouteId: 'grupo',
+    communityName: 'Terça Forte',
+    sessionId: null,
+    sessionName: null,
+    plannedStartAt: null,
+    location: null,
+    listStatus: null,
+    myStatus: 'pending',
+    canRequest: false,
+    unavailableReason: null,
+  }),
   requestEntry: async () => ({ memberId: 'm', communityId: 'c', status: 'pending' }),
 };
 function Partial() {
@@ -72,31 +85,33 @@ function Partial() {
   );
 }
 createRoot(document.getElementById('bancada')!).render(
-  <AuthSessionContext.Provider value={auth}>
-    <MemoryRouter initialEntries={['/cadastro/atleta/bancada']}>
-      <div className="bg-base-100 min-h-screen text-base-content">
-        <nav className="flex flex-wrap gap-2 p-4" aria-label="Estados da bancada">
-          {labels.map((label, index) => (
-            <a className="btn btn-ghost min-h-11" href={`?i=${index}`} key={label}>
-              {label}
-            </a>
-          ))}
-        </nav>
-        {i === 5 ? (
-          <div className="mx-auto max-w-md p-4">
-            <AthleteSignupInvitePanel communityId="c" playerId="p" canIssue gateway={gateway} />
-          </div>
-        ) : i === 7 ? (
-          <Partial />
-        ) : (
-          <Routes>
-            <Route
-              path="/cadastro/atleta/:token"
-              element={<AthleteInviteSignupPage gateway={gateway} />}
-            />
-          </Routes>
-        )}
-      </div>
-    </MemoryRouter>
-  </AuthSessionContext.Provider>,
+  <QueryClientProvider client={new QueryClient()}>
+    <AuthSessionContext.Provider value={auth}>
+      <MemoryRouter initialEntries={['/cadastro/atleta/bancada']}>
+        <div className="bg-base-100 min-h-screen text-base-content">
+          <nav className="flex flex-wrap gap-2 p-4" aria-label="Estados da bancada">
+            {labels.map((label, index) => (
+              <a className="btn btn-ghost min-h-11" href={`?i=${index}`} key={label}>
+                {label}
+              </a>
+            ))}
+          </nav>
+          {i === 5 ? (
+            <div className="mx-auto max-w-md p-4">
+              <AthleteSignupInvitePanel communityId="c" playerId="p" canIssue gateway={gateway} />
+            </div>
+          ) : i === 7 ? (
+            <Partial />
+          ) : (
+            <Routes>
+              <Route
+                path="/cadastro/atleta/:token"
+                element={<AthleteInviteSignupPage gateway={gateway} />}
+              />
+            </Routes>
+          )}
+        </div>
+      </MemoryRouter>
+    </AuthSessionContext.Provider>
+  </QueryClientProvider>,
 );

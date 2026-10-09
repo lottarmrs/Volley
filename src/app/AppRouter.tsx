@@ -3,6 +3,7 @@ import { AppShell } from './AppShell';
 import { AccountGate, SessionGate } from './auth/AuthGuard';
 import { CompleteAthleteProfilePage } from './auth/CompleteAthleteProfilePage';
 import { AthleteInviteSignupPage } from './auth/AthleteInviteSignupPage';
+import { PeladaEntryGate } from './routes/PeladaEntryGate';
 import { CommunityInviteRoute } from './routes/CommunityInviteRoute';
 import { CommunityDrawRoute } from './routes/CommunityDrawRoute';
 import { QuickStartRoute, SessionRecapRoute } from './routes/onboardingRoutes';
@@ -80,6 +81,15 @@ export function AppRouter() {
           <Route path="/pelada/resumo" element={<SessionRecapRoute />} />
           <Route path="/sessao/ativa" element={<LegacyActiveSessionRoute />} />
 
+          <Route path="/convite/:codigo" element={<CommunityInviteRoute />} />
+          <Route
+            path="/comunidades/:communityId/sessoes/:sessionId/inscricao"
+            element={<PeladaEntryGate />}
+          >
+            <Route element={<CommunityShell />}>
+              <Route index element={<CommunityRegistrationRoute />} />
+            </Route>
+          </Route>
           <Route path="/comunidades/:communityId" element={<CommunityShell />}>
             <Route path="sessoes/nova" element={<SessionNewRoute />} />
             <Route path="sessoes/ativa" element={<SessionActiveRoute />} />
@@ -98,7 +108,6 @@ export function AppRouter() {
               <Route path="sessoes/torneios" element={<CommunityTournamentsRoute />} />
               <Route path="sessoes/presenca" element={<CommunityPresenceRoute />} />
               <Route path="sessoes/lista-whatsapp" element={<CommunityWhatsAppRoute />} />
-              <Route path="sessoes/:sessionId/inscricao" element={<CommunityRegistrationRoute />} />
               <Route path="sessoes/:sessionId/sortear" element={<CommunityDrawRoute />} />
               <Route path="sessoes/:sessionId" element={<CommunitySessionDetailRoute />} />
               <Route path="ligas" element={<CommunityLeaguesRoute />} />
@@ -117,9 +126,6 @@ export function AppRouter() {
 
           {/* Tudo que atravessa dispositivos ou pessoas mora na conta. */}
           <Route element={<AccountGate />}>
-            {/* Fora do CommunityShell: quem chega pelo link nao tem a
-                comunidade neste aparelho, e o shell o mandaria embora. */}
-            <Route path="/convite/:codigo" element={<CommunityInviteRoute />} />
             <Route path="/agenda" element={<AgendaRoute />} />
             <Route path="/ligas" element={<LigasHubRoute />} />
             <Route path="/ligas/nova" element={<LigaNovaRoute />} />

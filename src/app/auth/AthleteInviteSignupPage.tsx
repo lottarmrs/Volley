@@ -6,6 +6,30 @@ import { locationReturnPath, rememberReturnTo, withReturnTo } from '@app/authRet
 import { AuthForm } from '../../components/account/AuthForm';
 import { useAuthSession } from './useAuthSession';
 import { routeForAuthState } from './authRoutes';
+import { useEntryInvite } from '@hooks/useEntryInvite';
+import { EntryInviteView } from '../../components/community/EntryInviteView';
+import { manualEntryReturnTo } from '@app/signupEntryIntent';
+
+function AthleteEntryContinuation({
+  invitationId,
+  gateway,
+}: {
+  invitationId: string;
+  gateway?: InvitationGateway;
+}) {
+  const { state, busy, request, retry } = useEntryInvite(
+    { kind: 'athlete', invitationId },
+    gateway,
+  );
+  return (
+    <EntryInviteView
+      state={state}
+      busy={busy}
+      onRequest={() => void request()}
+      onRetry={() => void retry()}
+    />
+  );
+}
 
 export function AthleteInviteSignupPage({ gateway }: { gateway?: InvitationGateway }) {
   const { token = '' } = useParams();
@@ -80,6 +104,9 @@ export function AthleteInviteSignupPage({ gateway }: { gateway?: InvitationGatew
       </main>
     );
   if (preview.status === 'consumedByMe')
+    if (state.kind === 'ready')
+      return <AthleteEntryContinuation invitationId={preview.id} gateway={gateway} />;
+  if (preview.status === 'consumedByMe')
     return (
       <main className={frame}>
         <h1 className="text-xl font-bold">Sua conta está vinculada</h1>
@@ -111,7 +138,7 @@ export function AthleteInviteSignupPage({ gateway }: { gateway?: InvitationGatew
           athleteInviteToken: token,
           entryIntent: { kind: 'athlete', invitationId: preview.id },
         }}
-        signinTo={withReturnTo('/entrar', `${returnTo}?modoEntrada=manual`)}
+        signinTo={withReturnTo('/entrar', manualEntryReturnTo(returnTo))}
         onSignIn={authClient.signIn}
         onGoogle={authClient.signInWithGoogle}
         onForgotPassword={() => navigate('/recuperar-senha')}

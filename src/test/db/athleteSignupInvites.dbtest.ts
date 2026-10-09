@@ -46,7 +46,11 @@ async function scene() {
   return { owner, community, player };
 }
 
-async function issue(s: Awaited<ReturnType<typeof scene>>, user = s.owner, client = db) {
+async function issue(
+  s: Awaited<ReturnType<typeof scene>>,
+  user: string | null = s.owner,
+  client = db,
+) {
   return (
     await asIdentityCommitting(client, user, () =>
       client.query('select public.issue_athlete_signup_invite($1,$2) value', [

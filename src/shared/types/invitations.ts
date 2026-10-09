@@ -47,3 +47,11 @@ export interface JoinRequestReceipt {
   communityId: string;
   status: 'pending' | 'active';
 }
+
+export interface InvitationGateway {
+  issueAthlete(communityId: string, playerId: string): Promise<IssuedAthleteInvite>;
+  revokeAthlete(id: string): Promise<void>;
+  previewAthlete(token: string): Promise<AthleteInvitePreview>;
+  previewEntry(target: EntryTarget): Promise<EntryPreview | null>;
+  requestEntry(target: EntryTarget): Promise<JoinRequestReceipt>;
+}

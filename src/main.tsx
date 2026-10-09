@@ -10,6 +10,7 @@ import { supabaseAuthClient } from './infra/supabase/authClient';
 import { accountCloudService } from './infra/supabase/accountCloudService';
 import { ToastProvider } from './ui/common/ToastProvider';
 import { SessionProvider } from './ui/common/SessionProvider';
+import { ShareFallbackSheet } from './ui/common/ShareFallbackSheet';
 import { migrateLocalDbToUuids } from './logic/migrations';
 // Fontes servidas pelo próprio app: na quadra sem sinal, uma CDN de fonte
 // derruba o alinhamento tabular do placar justamente durante o jogo.
@@ -34,6 +35,7 @@ createRoot(document.getElementById('root')!).render(
             <ToastProvider>
               <SessionProvider>
                 <AppRouter />
+                <ShareFallbackSheet />
               </SessionProvider>
             </ToastProvider>
           </QueryClientProvider>

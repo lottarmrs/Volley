@@ -359,7 +359,7 @@ describe('RegistrationBoardView', () => {
       onShare: abrir,
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /chamar o grupo/i }));
+    fireEvent.click(screen.getByRole('button', { name: /compartilhar pelada/i }));
 
     expect(abrir).toHaveBeenCalledTimes(1);
     const texto = abrir.mock.calls[0][0] as string;
@@ -372,7 +372,7 @@ describe('RegistrationBoardView', () => {
       board: board({ viewerCanManage: false }),
       shareUrl: 'https://exemplo.test/x',
     });
-    expect(screen.queryByRole('button', { name: /chamar o grupo/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /compartilhar pelada/i })).toBeNull();
   });
 
   it('sem data conhecida, o cabecalho nao inventa um dia', () => {

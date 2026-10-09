@@ -63,7 +63,7 @@ interface RegistrationBoardViewProps {
    *  vagas, e congelar e decisao separada. */
   drawUrl?: string;
   /** Ponto de injecao para o teste; por padrao abre o WhatsApp. */
-  onShare?: (texto: string) => void;
+  onShare?: (texto: string) => void | Promise<void>;
   pixKey?: string;
   organizerName?: string | null;
   organizerHandover?: {
@@ -198,6 +198,7 @@ export function RegistrationBoardView({
 }: RegistrationBoardViewProps) {
   const { board, busy, error, loading } = api;
   const [mostrarOrganizador, setMostrarOrganizador] = useState(false);
+  const [sharing, setSharing] = useState(false);
 
   if (!board && loading) {
     return (
@@ -479,7 +480,9 @@ export function RegistrationBoardView({
         <button
           type="button"
           className="btn btn-outline btn-sm w-full border-success/40 text-success"
-          onClick={() => {
+          disabled={sharing}
+          onClick={async () => {
+            setSharing(true);
             const texto = buildRegistrationShareMessage({
               sessionName: nome,
               sessionDate: data ?? '',
@@ -488,10 +491,14 @@ export function RegistrationBoardView({
               url: shareUrl,
               inviteUrl,
             });
-            (onShare ?? openWhatsAppShare)(texto);
+            try {
+              await (onShare ?? openWhatsAppShare)(texto);
+            } finally {
+              setSharing(false);
+            }
           }}
         >
-          <Share2 className="h-4 w-4" /> Chamar o grupo no WhatsApp
+          <Share2 className="h-4 w-4" /> Compartilhar pelada
         </button>
       )}
 

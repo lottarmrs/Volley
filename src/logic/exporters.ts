@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { TournamentStanding, TournamentMVP, TournamentAwards } from './tournament';
 import { isCreditedPoint } from './match';
+import { shareMessage } from './share';
 
 const POSITION_LABELS: Record<Position, string> = {
   levantador: 'Levantador',
@@ -128,15 +129,7 @@ export async function copyToClipboard(text: string) {
 }
 
 export async function openWhatsAppShare(text: string): Promise<void> {
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    try {
-      await navigator.share({ text });
-      return;
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') return;
-    }
-  }
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+  await shareMessage({ text });
 }
 
 export function formatTournamentFinalForWhatsApp(input: {

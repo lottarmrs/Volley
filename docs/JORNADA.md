@@ -103,6 +103,7 @@ Uma pessoa só joga quando tem **três**, e elas são independentes:
 | 3.8 | **É a hora certa de exigir vínculo?** | Sim — e a hora de **conceder** passou a ser quando a pessoa entra no grupo, por qualquer das duas portas. |
 | 3.9 | Um convidado (atleta sem conta) pode estar em duas comunidades? | Não, desde 2026-09-29: o gatilho `zz_guard_guest_single_community` recusa o segundo vínculo ativo (`convidadoNumaComunidade.dbtest.ts`), e o convidado rápido só reaproveita convidado da mesma comunidade (`playerDuplicates.test.ts`). Quando o convidado ganha conta, a regra deixa de valer. |
 | 3.10 | Duplicar a comunidade leva o elenco? | Não, desde 2026-09-29: copia só nome e regras (`CommunityDataArea.spec.tsx`). O elenco da nova se monta de novo — convidados cadastrados lá, contas pelo convite. |
+| 3.11 | Como quem organiza compartilha a pelada? | ✅ "Compartilhar pelada" chama o menu do aparelho no toque. Se não houver menu ou ele recusar, a folha do app oferece copiar a mensagem inteira ou abrir WhatsApp por um novo toque; cancelar não abre outra folha. Specs de `share`, `exporters`, `ShareActions` e `ShareFallbackSheet`; bancada `preview/compartilhar.html`. ❓ Menu nativo em celular físico ainda não conferido. |
 
 ---
 

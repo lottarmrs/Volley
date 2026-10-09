@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openWhatsAppShare } from './exporters';
+import { onShareFallback } from './share';
 
 describe('openWhatsAppShare', () => {
   afterEach(() => {
@@ -30,10 +31,12 @@ describe('openWhatsAppShare', () => {
     expect(abrir).not.toHaveBeenCalled();
   });
 
-  it('sem folha de compartilhar, ou se ela falhar, abre o WhatsApp', async () => {
+  it('sem folha de compartilhar, ou se ela falhar, oferece alternativa sem popup', async () => {
+    const fallback = vi.fn();
+    const stop = onShareFallback(fallback);
     const abrir = vi.spyOn(window, 'open').mockImplementation(() => null);
     await openWhatsAppShare('Bora jogar');
-    expect(abrir).toHaveBeenCalledWith('https://wa.me/?text=Bora%20jogar', '_blank');
+    expect(fallback).toHaveBeenCalledWith({ title: undefined, text: 'Bora jogar', reason: null });
 
     Object.defineProperty(navigator, 'share', {
       value: vi.fn(async () => {
@@ -42,6 +45,8 @@ describe('openWhatsAppShare', () => {
       configurable: true,
     });
     await openWhatsAppShare('Bora jogar');
-    expect(abrir).toHaveBeenCalledTimes(2);
+    stop();
+    expect(fallback).toHaveBeenCalledTimes(2);
+    expect(abrir).not.toHaveBeenCalled();
   });
 });

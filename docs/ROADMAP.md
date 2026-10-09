@@ -128,9 +128,16 @@ carrega somente o link principal.
 **Nome e data** vêm do quadro desde a migration `registration_board_session_facts`:
 quem chega pelo link vê a pelada inteira, não um cabeçalho vazio.
 
-**Aprovação:** continua concedendo vínculo ativo e assento no elenco pela função existente.
+**Aprovação:** concede vínculo ativo, assento no elenco e a participação target usada pelas
+policies de leitura. As RPCs mantêm as verificações anteriores e também retiram o acesso target
+na remoção/saída. O espelho genérico continua limitado às comunidades legadas.
 Pedido não reserva vaga. Cadastro por convite pessoal preserva a ficha e completa somente
 os dados faltantes. Falha de leitura ou envio preserva o destino e oferece retry.
+
+**Prova em 2026-10-09:** seis E2E contra Docker/Auth/API reais, com confirmação por Mailpit em
+outro contexto, retorno com query/fragmento e MFA, aprovação pela tela, uma ficha/participação e
+zero inscrições antes do toque. Revogação, corrida de consumo e resposta perdida também passaram.
+Evidências em `docs/verification/2026-10-09-convites.md`; menu físico ainda não observado.
 
 ### 2.4 Entrar na comunidade
 

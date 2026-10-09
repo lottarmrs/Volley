@@ -219,6 +219,25 @@ Dono/admin emite e revoga por RPC; o trigger de cadastro consome o convite na me
 conta, preservando a ficha. Não aprova participação nem cria vínculo ativo. As prévias públicas
 expõem apenas nomes e contexto do convite; as tabelas de tokens permanecem privadas.
 
+`20261009220121_pelada_entry_links.sql` resolve a chegada pelo link principal da pelada,
+pelo código de comunidade e pelo convite pessoal consumido. A prévia mostra contexto mínimo;
+o pedido é idempotente, respeita recusas/banimentos e não reserva vaga.
+
+`20261009224431_invited_member_target_access.sql` completa a aprovação legada com a participação
+target usada pelas policies. Mantém autorização e MFA das RPCs existentes, acompanha cargo,
+remoção, saída e recusa e recupera aprovados com vínculo ACTIVE e assento ativo. A escrita
+genérica target continua sem espelho. Na publicação, conferir por leitura os aprovados ainda
+sem participação target; sucesso de aplicação não prova o backfill.
+
+`20261009230440_invitation_security_hardening.sql` conserva a regra que proíbe RPC pública
+DEFINER para anônimos. As quatro prévias são wrappers INVOKER e delegam a leituras mínimas
+no schema `invitation_preview`, que não deve ser exposto na Data API. Não há acesso anônimo
+a `app_private` ou às tabelas. As funções alteradas usam path vazio; pgcrypto é qualificado
+pelo schema da instalação. O backlog de path legado encolheu de 42 para 33 funções.
+
+Prova com Docker, Auth, Mailpit e tela reais: [relatório de convites](docs/verification/2026-10-09-convites.md).
+Para repetir sem alterar `.env.local`, siga [a stack local](e2e/local-stack/README.md).
+
 3. Confirm Data API access for the exposed `public` tables. New Supabase projects may not expose newly created tables to the Data API automatically; the migrations grant access to `authenticated`, but the project Data API settings still need to expose the intended schema/tables.
 4. Fill in `.env` with your project URL and publishable key.
 5. In the app, open **Nuvem & Conta**, create an account and use _Enviar para nuvem_ / _Baixar da nuvem_ / _Sincronizar_.

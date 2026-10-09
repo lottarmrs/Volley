@@ -46,7 +46,7 @@ Em toda etapa, quatro famílias, nesta ordem:
 
 | # | Pergunta | Resposta |
 |---|----------|----------|
-| 1.1 | O destino sobrevive à confirmação por e-mail? | ✅ Caminho, query e fragmento vão no callback e no armazenamento; as etapas intermediárias leem sem consumir. O callback também funciona numa aba com armazenamento vazio (`authReturnTo.test.ts`, `authClient.test.ts`, `AuthGuard.spec.tsx`). URLs externas, barras invertidas, controles e percentuais malformados são recusados. |
+| 1.1 | O destino sobrevive à confirmação por e-mail? | ✅ Caminho, query e fragmento vão no callback e no armazenamento; as etapas intermediárias leem sem consumir. O callback também funciona numa aba com armazenamento vazio (`authReturnTo.test.ts`, `authClient.test.ts`, `AuthGuard.spec.tsx`). Playwright confirmou pelo Mailpit em contexto vazio e voltou à mesma pelada, inclusive depois de completar a ficha (`convites.spec.ts`). URLs externas, barras invertidas, controles e percentuais malformados são recusados. |
 | 1.2 | E se a rede cair no meio do cadastro? | ❓ **Aberta.** Não verifiquei a mensagem. |
 | 1.3 | O que a pessoa já tem ao sair daqui? | Conta e ficha própria. Convite pessoal mantém a ficha e o assento existentes; o cadastro por si só não concede participação nem vínculo ACTIVE. A aprovação também grava a participação target usada pela leitura, e só depois a pessoa decide entrar na lista (`entryLinks.dbtest.ts`, `convites.spec.ts`). |
 | 1.4 | O que a conta pede além do nome de usuário? | ✅ **Desde 2026-09-28.** A ficha do atleta: gênero, posição principal, altura e mão dominante são obrigatórios (apelido e posições secundárias, opcionais). A tela é `/completar-ficha` (`CompleteAthleteProfilePage.tsx`), com o mesmo `AthleteProfileForm` usado em Minha ficha e em Convidados. |
@@ -63,9 +63,9 @@ Em toda etapa, quatro famílias, nesta ordem:
 
 **De onde veio:** criar a própria (2a) ou entrar por convite (2b).
 
-### As três coisas que se confundem
+### As quatro coisas que se confundem
 
-Uma pessoa só joga quando tem **três**, e elas são independentes:
+Uma pessoa só joga quando tem **quatro**, e elas são independentes:
 
 | | O que é | Onde vive |
 |---|---|---|
@@ -76,8 +76,8 @@ Uma pessoa só joga quando tem **três**, e elas são independentes:
 
 | # | Pergunta | Resposta |
 |---|----------|----------|
-| 2.1 | Criar a comunidade dá quais dessas? | ✅ **As três**, desde 2026-09-24. Até então dava só a ficha, e quem criava a pelada não jogava nela. |
-| 2.2 | Entrar por convite dá quais? | ✅ As três, desde 2026-09-24. |
+| 2.1 | Criar a comunidade dá quais dessas? | ✅ **As quatro**, desde 2026-09-24. Até então dava só a ficha, e quem criava a pelada não jogava nela (`jornadaDoZero.dbtest.ts`). |
+| 2.2 | Entrar por convite dá quais? | O cadastro cria ou promove a ficha própria; o pedido fica pendente. A aprovação concede participação, vínculo ACTIVE e elenco, preservando a ficha existente. Nas comunidades target, ela também concede a participação canônica exigida pela leitura (`entryLinks.dbtest.ts`, `convites.spec.ts`). Nenhuma dessas etapas inscreve na pelada automaticamente. |
 | 2.3 | E se a comunidade não tiver nuvem? | Funciona local, mas **a lista nunca abre**: `openRegistration` exige `cloudId`. |
 | 2.4 | E se a pessoa já tinha ficha de outra comunidade? | ✅ O vínculo dela não é reescrito pela aprovação. |
 | 2.5 | Com conta, de onde vêm comunidade, elenco, membros e regras? | ✅ Do banco, desde a parte 1 dos dados online (2026-09-30): `useCommunities`, `usePlayers`, `useCommunityRules` e `useCommunityMembers` leem por TanStack Query; o sync não sobe nem baixa mais essas quatro coisas (`syncService.test.ts`). |

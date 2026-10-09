@@ -5,6 +5,11 @@ package-lock.json
 .agents/
 .antigravity/
 .claude/
+.agent/skills/
+.gemini/skills/
+.github/skills/
+.superpowers/
+.impeccable/
 graphify-out/
 supabase/migrations/
 docs/

@@ -1,5 +1,26 @@
 # HANDOFF — Panelinha
 
+> **2026-10-09 — compartilhamento e entrada por link.** Branch `exec/compartilhar`.
+> Compartilhamento chama o menu nativo no gesto e oferece alternativas explícitas quando
+> indisponível. Dono/admin emite convite pessoal na ficha; cadastro promove o mesmo atleta,
+> completa dados faltantes e solicita entrada. O link principal da pelada também permite
+> cadastro contextual e pedido manual para conta existente. Aprovação mantém ficha/vínculo/elenco
+> e agora também grava a participação target usada pelas policies de leitura; remover, sair,
+> rejeitar ou mudar cargo passa pela mesma ponte autorizada. Escritas genéricas target continuam
+> sem espelho. Quatro migrations: `20261009215748_athlete_signup_invitations`,
+> `20261009220121_pelada_entry_links`, `20261009224431_invited_member_target_access` e
+> `20261009230440_invitation_security_hardening`. A última mantém as prévias mínimas em
+> wrappers INVOKER, sem DEFINER público anônimo, com path vazio no código alterado.
+> Aplicadas somente no Docker local, com leitura de confirmação e zero aprovados elegíveis
+> sem participação target após o backfill. Seis E2E reais passaram: Mailpit em contexto vazio,
+> promoção/pedido/aprovação/inscrição, cadastro pela pelada, corrida, revogação, offline/resposta
+> perdida e MFA com retorno completo. Relatório e comandos em
+> `docs/verification/2026-10-09-convites.md` e `e2e/local-stack/README.md`.
+> Publicação ainda pendente; menu nativo em celular físico ainda não observado.
+> Gate do app verde (1261 unitários, 647 UI, build). Tarefa 9 e revisão final ainda abertas:
+> um teste legado exige consumo de claim_code, contrário à spec aprovada; aguarda decisão
+> explícita antes de mudar esse caso e repetir a suíte completa do banco.
+
 > **2026-09-30 — projeto tempo real, parte 2 (peladas e histórico online).** Branch
 > `exec/peladas-online` (worktree `C:\Volley-peladas`), **publicada em 2026-10-01** com as migrations
 > `peladas_online` e `peladas_servidor`, seguida de quatro correções achadas na conferência no ar

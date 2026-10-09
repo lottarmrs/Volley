@@ -150,7 +150,9 @@ export function AthleteInviteSignupPage({ gateway }: { gateway?: InvitationGatew
             const fresh = await readAthleteInvite(token, gateway);
             if (fresh.ok && fresh.value.status === 'invalid') {
               setPreview(fresh.value);
-              throw new Error('Este convite não está disponível. Peça um novo link.');
+              throw new Error('Este convite não está disponível. Peça um novo link.', {
+                cause: err,
+              });
             }
             throw err;
           }

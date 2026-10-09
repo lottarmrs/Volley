@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, Copy, MessageCircle } from 'lucide-react';
 import { copyToClipboard, onShareFallback, type ShareFallbackRequest } from '@logic/share';
 
@@ -9,7 +9,9 @@ export function ShareFallbackSheet() {
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDivElement>(null);
   const current = useRef(pedido);
-  current.current = pedido;
+  useLayoutEffect(() => {
+    current.current = pedido;
+  }, [pedido]);
 
   useEffect(
     () =>

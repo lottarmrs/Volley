@@ -20,7 +20,13 @@ export function isSafeReturnTo(value: unknown): value is string {
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return false;
   try {
     const decoded = decodeURIComponent(value);
-    if (/[\\\u0000-\u001f\u007f]/.test(value + decoded) || decoded.startsWith('//')) return false;
+    if (
+      Array.from(value + decoded).some(
+        (char) => char === '\\' || char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127,
+      ) ||
+      decoded.startsWith('//')
+    )
+      return false;
     return new URL(value, 'https://panelinha.test').origin === 'https://panelinha.test';
   } catch {
     return false;

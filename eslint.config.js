@@ -12,6 +12,12 @@ export default tseslint.config(
       'coverage/',
       '.agents/',
       '.antigravity/',
+      '.agent/skills/',
+      '.claude/skills/',
+      '.gemini/skills/',
+      '.github/skills/',
+      '.superpowers/',
+      '.impeccable/',
       // Ambiente isolado do gerador do relatorio de auditoria. O matplotlib empacota .js
       // proprio, que entrava no lint repo-wide como se fosse codigo do projeto.
       'docs/security-audit/.venv/',

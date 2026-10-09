@@ -24,7 +24,7 @@ actor derived server-side from auth.uid()
 no user-editable metadata used for authorization
 ```
 
-The current schema pins `search_path = public` on **42** functions.
+The current schema pins `search_path = public` on **33** functions.
 That is not the target: `public` is writable by the schema owner and resolves ahead of
 `pg_catalog`, so it narrows the attack surface without closing it.
 
@@ -54,29 +54,20 @@ W2 covers identity, Community and authorization, so these are hardened as W2 tou
 | --- | --- | --- |
 | `add_community_member_by_email` | `search_path=public` | W2 |
 | `add_community_member_by_identifier` | `search_path=public` | W2 |
-| `approve_join_request` | `search_path=public` | W2 |
 | `community_has_capability` | `search_path=public` | W2 |
 | `current_user_can_access_player` | `search_path=public` | W2 |
 | `current_user_has_community_role` | `search_path=public` | W2 |
 | `current_user_is_player_admin` | `search_path=public` | W2 |
 | `current_user_shares_profile` | `search_path=public` | W2 |
-| `disable_join_code` | `search_path=public` | W2 |
 | `ensure_account_ready` | `search_path=public` | W2 |
 | `ensure_community_owner_member` | `search_path=public` | W2 |
 | `find_community_by_code` | `search_path=public` | W2 |
-| `generate_join_code` | `search_path=public` | W2 |
 | `guard_community_member_owner_role` | `search_path=public` | W2 |
 | `guard_player_account_identity_delete` | `search_path=public` | W2 |
-| `handle_new_user` | `search_path=public` | W2 |
 | `has_capability` | `search_path=public` | W2 |
 | `is_app_staff` | `search_path=public` | W2 |
 | `is_superadmin` | `search_path=public` | W2 |
-| `leave_community` | `search_path=public` | W2 |
-| `reject_join_request` | `search_path=public` | W2 |
-| `remove_community_member` | `search_path=public` | W2 |
-| `request_to_join_community` | `search_path=public` | W2 |
 | `request_to_join_public` | `search_path=public` | W2 |
-| `set_community_member_role` | `search_path=public` | W2 |
 | `set_community_visibility` | `search_path=public` | W2 |
 | `set_user_role` | `search_path=public` | W2 |
 | `transfer_community_ownership` | `search_path=public` | W2 |

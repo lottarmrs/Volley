@@ -33,7 +33,7 @@ import { CommunityRulesArea } from '../../components/community/areas/CommunityRu
 import { CommunityDataArea } from '../../components/community/areas/CommunityDataArea';
 import { CommunityGuestsArea } from '../../components/community/areas/CommunityGuestsArea';
 import { AthleteSignupInvitePanel } from '../../components/community/AthleteSignupInvitePanel';
-import {locationReturnPath} from '@app/authReturnTo';
+import { locationReturnPath } from '@app/authReturnTo';
 import { CommunityLeaguesArea } from '../../components/community/areas/CommunityLeaguesArea';
 import { CommunityOverviewArea } from '../../components/community/areas/CommunityOverviewArea';
 import { CommunityRankingArea } from '../../components/community/areas/CommunityRankingArea';

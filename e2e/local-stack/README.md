@@ -28,7 +28,8 @@ O teste de convites usa dados exclusivos, preserva as fixtures e confirma a nova
 link do Mailpit (`http://127.0.0.1:59324`), sem confirmação administrativa.
 
 As migrations necessárias são `20261009215748_athlete_signup_invitations.sql`,
-`20261009220121_pelada_entry_links.sql` e `20261009224431_invited_member_target_access.sql`.
+`20261009220121_pelada_entry_links.sql`, `20261009224431_invited_member_target_access.sql` e
+`20261009230440_invitation_security_hardening.sql`.
 Confira se suas funções existem antes de aplicar;
 para uma instalação que ainda não as tem, use PowerShell, uma de cada vez:
 
@@ -36,6 +37,7 @@ para uma instalação que ainda não as tem, use PowerShell, uma de cada vez:
 Get-Content -Raw supabase/migrations/20261009215748_athlete_signup_invitations.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
 Get-Content -Raw supabase/migrations/20261009220121_pelada_entry_links.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
 Get-Content -Raw supabase/migrations/20261009224431_invited_member_target_access.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
+Get-Content -Raw supabase/migrations/20261009230440_invitation_security_hardening.sql | docker exec -i supabase_db_volley-local psql -U postgres -d postgres -v ON_ERROR_STOP=1 --single-transaction
 docker exec supabase_db_volley-local psql -U postgres -d postgres -c "NOTIFY pgrst, 'reload schema'"
 ```
 

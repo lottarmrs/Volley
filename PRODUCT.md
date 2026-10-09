@@ -11,7 +11,7 @@ web
 Dois públicos primários, ambos com conta própria:
 
 - **Organizador da pelada** (owner/admin/moderator/organizador da comunidade): monta o elenco, cria a sessão, sorteia os times, opera o placar na beira da quadra, aprova entrada de membros, avalia atletas e cuida da liga ao longo das semanas.
-- **Atleta**: entra com conta própria para confirmar presença na agenda, ver seu card e sua posição no ranking, se auto-avaliar e pedir vínculo com o perfil de atleta (incluindo avatar, sujeito a aprovação).
+- **Atleta**: entra com conta própria para confirmar presença na agenda, ver seu card e sua posição no ranking e se auto-avaliar. Quem recebeu convite pessoal cria a conta mantendo sua ficha; participação na comunidade precisa de aprovação (avatar continua sujeito a aprovação).
 
 Há ainda um **admin global** da instalação, com acesso ao painel administrativo (`/admin`) acima das comunidades.
 
@@ -32,11 +32,11 @@ Quadras de vôlei e ambientes dinâmicos de jogo, onde o organizador opera o cel
 - **Comunidades e papéis**: A comunidade é a unidade central (elenco, presenças, regras, histórico). Papéis `owner`, `admin`, `moderator`, `organizador` e `member` governam criar sessão, aprovar membro, editar regras, avaliar atleta, limpar histórico e excluir a comunidade; um `admin` global existe acima disso. Mutações sensíveis de associação passam por RPC no Supabase, nunca por update/delete direto do navegador.
 - **Ligas de longa duração**: Campeonatos que atravessam semanas, com times, rodadas, classificação, forma recente e governança de resultados (solicitação → aprovação → aceite/recusa).
 - **Agenda**: Visão agregada das próximas peladas e rodadas de liga de todas as comunidades do usuário; a confirmação de presença acontece no fluxo da sessão.
-- **Atletas e avaliação em duas vias**: Cadastro por fundamentos (saque, recepção, levantamento, ataque, bloqueio, defesa), com auto-avaliação do atleta separada da avaliação oficial (restrita a owner/admin, alinhada à RLS de `player_evaluations`). Vínculo de conta a perfil de atleta e avatar passam por aprovação.
+- **Atletas e avaliação em duas vias**: Cadastro por fundamentos (saque, recepção, levantamento, ataque, bloqueio, defesa), com auto-avaliação do atleta separada da avaliação oficial (restrita a owner/admin, alinhada à RLS de `player_evaluations`). Convite pessoal de sete dias permite criar conta com a ficha existente, preservando dados e avaliações. Isso não aprova participação nem reserva vaga; entrada na comunidade e inscrição são passos separados. Avatar passa por aprovação.
 - **Cards VUT (Volley Ultimate Team)**: Camada colecionável de produto — raridades, reveal e destaques (MVP e afins) derivados do histórico real de partidas.
 - **Pelada ao vivo**: Balanceamento em Web Worker, sessão ao vivo com histórico de pontos/sets, torneios, substituição e rotação, ranking de atletas.
 - **WhatsApp e PIX**: Geração de listas de convocatória/presença e dados de PIX para colar no grupo.
-- **Acesso em dois níveis**: Sem conta (convidado), o app roda localmente para pelada avulsa e demonstração. Comunidades (`/comunidades`), ligas (`/ligas`) e agenda (`/agenda`) exigem conta, porque são histórico coletivo que precisa sobreviver a este navegador.
+- **Acesso em dois níveis**: Sem conta (convidado), o app roda localmente para pelada avulsa e demonstração. A chegada por link de pelada ou convite mostra contexto mínimo público e permite cadastro. O conteúdo das comunidades (`/comunidades`), ligas (`/ligas`) e agenda (`/agenda`) exige conta, porque é histórico coletivo que precisa sobreviver a este navegador.
 - **Restrições**: UI obrigatoriamente em Português (pt-BR), incluindo campos do modelo de domínio (`nome`, `apelido`, `genero`, `posicaoPrincipal`, `saque`, `recepcao`…). Stack React 19 + Vite 6 + Tailwind CSS 4 + daisyUI 5. `localStorage` continua sendo o armazenamento local e o app roda sem `.env` do Supabase, mas isso é resiliência e porta de entrada, não o modo de uso pretendido.
 
 ## Brand Commitments

@@ -64,7 +64,7 @@ const gateway: InvitationGateway = {
   }),
   requestEntry: async () => ({ memberId: 'm', communityId: 'c', status: 'pending' }),
 };
-function Partial() {
+export function Partial() {
   const [draft, setDraft] = useState(
     draftFromPlayer({
       nome: 'Bia',

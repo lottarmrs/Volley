@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { EntryTarget, InvitationGateway } from '@shared/types';
@@ -16,12 +16,14 @@ export function useEntryInvite(target: EntryTarget, gateway?: InvitationGateway)
   const targetKey = JSON.stringify(target);
   const scope = `${userId}:${targetKey}`;
   const current = useRef(scope);
-  current.current = scope;
+  const [busy, setBusy] = useState(false);
+  useLayoutEffect(() => {
+    current.current = scope;
+  }, [scope]);
   useEffect(() => {
     setBusy(false);
   }, [scope]);
   const key = queryKeys.entrada(targetKey, userId);
-  const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const [failure, setFailure] = useState<{ scope: string; message: string } | null>(null);
   const [prepared, setPrepared] = useState<string | null>(null);

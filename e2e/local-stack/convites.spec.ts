@@ -120,7 +120,7 @@ async function confirmation(email: string): Promise<string> {
           await fetch(`http://127.0.0.1:59324/api/v1/message/${message.ID}`)
         ).json();
         result =
-          /href="([^"]*\/auth\/v1\/verify[^\"]*)"/.exec(body.HTML)?.[1]?.replaceAll('&amp;', '&') ??
+          /href="([^"]*\/auth\/v1\/verify[^"]*)"/.exec(body.HTML)?.[1]?.replaceAll('&amp;', '&') ??
           '';
         return !!result;
       },

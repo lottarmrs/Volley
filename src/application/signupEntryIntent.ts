@@ -8,7 +8,16 @@ export function parseSharedEntryTarget(
   try {
     const url = new URL(path, 'https://entry.local');
     const segments = url.pathname.split('/').filter(Boolean).map(decodeURIComponent);
-    if (segments.some((x) => !x || /[\/\\\u0000-\u001f]/.test(x))) return null;
+    if (
+      segments.some(
+        (x) =>
+          !x ||
+          x.includes('/') ||
+          x.includes('\\') ||
+          Array.from(x).some((char) => char.charCodeAt(0) < 32),
+      )
+    )
+      return null;
     if (segments.length === 2 && segments[0] === 'convite') {
       const sessionId = url.searchParams.get('pelada') || undefined;
       return { kind: 'community', code: segments[1], ...(sessionId ? { sessionId } : {}) };

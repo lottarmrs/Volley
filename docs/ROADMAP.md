@@ -105,6 +105,12 @@ são três frases.
 
 ### 2.3 Quem recebe o link
 
+Banco verificado em 2026-10-09: `preview_pelada_entry` resolve comunidade por id cloud ou local,
+valida a sessão e entrega contexto mínimo. Pedidos por qualquer porta preservam pending/active e
+recusam rejected/invited ou banimento. Convite pessoal consumido autoriza somente sua própria conta;
+a aprovação continua separada. `entryLinks.dbtest.ts` guarda essas regras. A integração das rotas
+descritas abaixo ainda está sendo substituída nesta execução.
+
 ```
 WhatsApp → /comunidades/:c/sessoes/:s/inscricao
 ```

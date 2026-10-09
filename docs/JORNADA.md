@@ -105,6 +105,7 @@ Uma pessoa só joga quando tem **três**, e elas são independentes:
 | 3.10 | Duplicar a comunidade leva o elenco? | Não, desde 2026-09-29: copia só nome e regras (`CommunityDataArea.spec.tsx`). O elenco da nova se monta de novo — convidados cadastrados lá, contas pelo convite. |
 | 3.11 | Como quem organiza compartilha a pelada? | ✅ "Compartilhar pelada" chama o menu do aparelho no toque. Se não houver menu ou ele recusar, a folha do app oferece copiar a mensagem inteira ou abrir WhatsApp por um novo toque; cancelar não abre outra folha. Specs de `share`, `exporters`, `ShareActions` e `ShareFallbackSheet`; bancada `preview/compartilhar.html`. ❓ Menu nativo em celular físico ainda não conferido. |
 | 3.12 | O cadastro de convidado preserva sua ficha? | ✅ No Postgres do Docker, o convite pessoal de sete dias promove o mesmo id e preserva dados, avaliações versionadas e histórico. Emissão exige dono/admin; reemissão revoga o anterior; consumo é único e atômico com a conta. Código antigo não promove. Não concede participação nem vínculo ativo (`athleteSignupInvites.dbtest.ts`). ❓ Percurso com Auth e tela ainda em implementação. |
+| 3.13 | Um pedido recusado pode ser reaberto por outro link? | ✅ Não: código, pelada e convite pessoal consumido usam a mesma regra. Recusa, convite administrativo e banimento bloqueiam o pedido; pendente/ativo preservam seu recibo. Prévia pública confere comunidade/sessão e não revela código, PIX nem elenco (`entryLinks.dbtest.ts`). ❓ Integração das telas ainda em implementação. |
 
 ---
 

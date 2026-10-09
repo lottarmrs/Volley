@@ -7,6 +7,7 @@ import type { Player } from '@shared/types';
 import { loadFromStorage, saveToStorage, STORAGE_KEYS } from '@storage/localStorageRepository';
 import { AthleteProfileForm } from '../../components/player/AthleteProfileForm';
 import { useAuthSession } from './useAuthSession';
+import { resolveReturnTo } from '@app/authReturnTo';
 
 const VAZIO: AthleteProfileDraft = {
   genero: null,
@@ -73,8 +74,15 @@ export function CompleteAthleteProfilePage() {
             }
             aplicarNaCopiaLocal(session?.user?.id, draft);
             await retry();
-            const from = (location.state as { from?: { pathname?: string } } | null)?.from;
-            navigate(from ?? '/', { replace: true });
+            navigate(
+              resolveReturnTo({
+                search: location.search,
+                locationState: location.state,
+                consume: false,
+                fallback: '/',
+              }),
+              { replace: true },
+            );
           }}
         >
           Continuar

@@ -111,6 +111,28 @@ const readyState: AuthSessionState = {
 };
 
 describe('SessionGate + AuthTransitionPage — sobrevivencia da URL no reload (F5)', () => {
+  it('callback com armazenamento vazio preserva proxima ao passar para ficha', async () => {
+    localStorage.clear();
+    setAuthSessionState({ kind: 'athlete_profile', userId: 'u1', account: {} as never });
+    render(
+      <MemoryRouter
+        initialEntries={['/auth/callback?proxima=%2Fconvite%2FABC123%3Fpelada%3Ds1%23entrada']}
+      >
+        <Routes>
+          <Route path="/auth/callback" element={<AuthTransitionPage />} />
+          <Route path="/completar-ficha" element={<p>Ficha</p>} />
+        </Routes>
+        <LocationDisplay />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/completar-ficha?proxima=%2Fconvite%2FABC123%3Fpelada%3Ds1%23entrada',
+      ),
+    );
+    expect(localStorage.getItem('volley:auth:proxima')).toBe('/convite/ABC123?pelada=s1#entrada');
+    localStorage.clear();
+  });
   it('restaura a rota profunda original depois que a sessao resolve para ready', async () => {
     setAuthSessionState({ kind: 'initializing' });
     const initialPath = '/comunidades/c1/desempenho?aba=historico';

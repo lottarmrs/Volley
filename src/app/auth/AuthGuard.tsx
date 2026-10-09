@@ -3,6 +3,7 @@ import { resolveAccessLevel } from '@app/guestAccess';
 import { useAuthSession } from './useAuthSession';
 import { routeForAuthState } from './authRoutes';
 import { AccountRequiredView } from '../../components/onboarding/AccountRequiredView';
+import { locationReturnPath } from '@app/authReturnTo';
 
 export function SessionGate() {
   const { state } = useAuthSession();
@@ -32,7 +33,7 @@ export function AccountGate() {
   }
 
   if (access === 'guest') {
-    return <AccountRequiredView pathname={location.pathname} />;
+    return <AccountRequiredView pathname={locationReturnPath(location)} />;
   }
 
   return <Outlet context={outletContext} />;

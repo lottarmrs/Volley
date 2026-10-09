@@ -16,68 +16,88 @@ function storagePadrao(): ReturnToStorage | null {
   }
 }
 
-/** Caminho interno, absoluto e sem host. `//outro.site` tambem e externo. */
-function eDestinoInterno(valor: string | null | undefined): valor is string {
-  if (!valor) return false;
-  return valor.startsWith('/') && !valor.startsWith('//');
+export function isSafeReturnTo(value: unknown): value is string {
+  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return false;
+  try {
+    const decoded = decodeURIComponent(value);
+    if (/[\\\u0000-\u001f\u007f]/.test(value + decoded) || decoded.startsWith('//')) return false;
+    return new URL(value, 'https://panelinha.test').origin === 'https://panelinha.test';
+  } catch {
+    return false;
+  }
 }
 
-export function withReturnTo(rota: string, destino: string | null | undefined): string {
-  if (!eDestinoInterno(destino) || destino === PADRAO) return rota;
-  return `${rota}?${RETURN_TO_PARAM}=${encodeURIComponent(destino)}`;
+export function locationReturnPath(location: {
+  pathname: string;
+  search?: string;
+  hash?: string;
+}): string {
+  const path = `${location.pathname}${location.search ?? ''}${location.hash ?? ''}`;
+  return isSafeReturnTo(path) ? path : PADRAO;
+}
+
+export function withReturnTo(route: string, destination: string | null | undefined): string {
+  if (!isSafeReturnTo(destination) || destination === PADRAO) return route;
+  const url = new URL(route, 'https://panelinha.test');
+  url.searchParams.set(RETURN_TO_PARAM, destination);
+  return `${url.pathname}${url.search}${url.hash}`;
 }
 
 export function rememberReturnTo(
-  destino: string | null | undefined,
+  destination: string | null | undefined,
   storage: ReturnToStorage | null = storagePadrao(),
 ): void {
-  if (!storage || !eDestinoInterno(destino) || destino === PADRAO) return;
+  if (!storage || !isSafeReturnTo(destination) || destination === PADRAO) return;
   try {
-    storage.setItem(CHAVE, destino);
+    storage.setItem(CHAVE, destination);
   } catch {
-    /* aba anonima, cookies bloqueados: o retorno e conveniencia, nao requisito */
+    return;
   }
 }
 
-/** Le e consome: o destino vale uma volta so. */
-export function readReturnTo(storage: ReturnToStorage | null = storagePadrao()): string | null {
-  if (!storage) return null;
+export function peekReturnTo(storage: ReturnToStorage | null = storagePadrao()): string | null {
   try {
-    const guardado = storage.getItem(CHAVE);
-    if (guardado) storage.removeItem(CHAVE);
-    return eDestinoInterno(guardado) ? guardado : null;
+    const saved = storage?.getItem(CHAVE);
+    return isSafeReturnTo(saved) ? saved : null;
   } catch {
     return null;
   }
+}
+
+export function clearReturnTo(storage: ReturnToStorage | null = storagePadrao()): void {
+  try {
+    storage?.removeItem(CHAVE);
+  } catch {
+    return;
+  }
+}
+
+export function readReturnTo(storage: ReturnToStorage | null = storagePadrao()): string | null {
+  const destination = peekReturnTo(storage);
+  clearReturnTo(storage);
+  return destination;
 }
 
 export function resolveReturnTo(input: {
   search: string;
   locationState: unknown;
   storage?: ReturnToStorage | null;
+  consume?: boolean;
+  fallback?: string;
 }): string {
   const storage = input.storage === undefined ? storagePadrao() : input.storage;
-
-  const daUrl = (() => {
-    try {
-      return new URLSearchParams(input.search).get(RETURN_TO_PARAM);
-    } catch {
-      return null;
-    }
-  })();
-  if (eDestinoInterno(daUrl)) {
-    if (storage) {
-      try {
-        storage.removeItem(CHAVE);
-      } catch {
-        /* nada a fazer */
-      }
-    }
-    return daUrl;
-  }
-
-  const doState = (input.locationState as { from?: { pathname?: string } } | null)?.from?.pathname;
-  if (eDestinoInterno(doState)) return doState;
-
-  return readReturnTo(storage) ?? PADRAO;
+  const fromUrl = new URLSearchParams(input.search).get(RETURN_TO_PARAM);
+  const from = (
+    input.locationState as { from?: { pathname?: string; search?: string; hash?: string } } | null
+  )?.from;
+  const fromState = from?.pathname
+    ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
+    : null;
+  const destination = isSafeReturnTo(fromUrl)
+    ? fromUrl
+    : isSafeReturnTo(fromState)
+      ? fromState
+      : peekReturnTo(storage);
+  if (input.consume !== false) clearReturnTo(storage);
+  return destination ?? input.fallback ?? PADRAO;
 }

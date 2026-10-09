@@ -23,6 +23,7 @@ const { authClientMock } = vi.hoisted(() => ({
     onSessionChange: vi.fn(),
     signIn: vi.fn(),
     signUp: vi.fn(),
+    clearSignupIntent: vi.fn(),
     signInWithGoogle: vi.fn(),
     linkGoogleIdentity: vi.fn(),
     requestPasswordRecovery: vi.fn(),
@@ -56,7 +57,7 @@ import {
 
 function LocationDisplay() {
   const location = useLocation();
-  return <div data-testid="location">{location.pathname}</div>;
+  return <div data-testid="location">{location.pathname + location.search + location.hash}</div>;
 }
 
 function renderAuthPage(
@@ -106,18 +107,13 @@ describe('AuthForm', () => {
     fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-segura' } });
     fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }));
     await waitFor(() =>
-      expect(signUp).toHaveBeenCalledWith(
-        'ana@example.com',
-        'senha-segura',
-        'Ana',
-        'ana-voleio',
-        undefined,
-        undefined,
-      ),
+      expect(signUp).toHaveBeenCalledWith('ana@example.com', 'senha-segura', 'Ana', 'ana-voleio', {
+        captchaToken: undefined,
+      }),
     );
   });
 
-  it('forwards an entered claim code on signup', async () => {
+  it('cadastro recebe o convite pelo contexto sem campo de código', async () => {
     const signUp = vi.fn().mockResolvedValue(undefined);
     render(
       <MemoryRouter>
@@ -126,6 +122,7 @@ describe('AuthForm', () => {
           loading={false}
           onSignIn={vi.fn()}
           onSignUp={signUp}
+          signupOptions={{ athleteInviteToken: 'token-seguro', returnTo: '/convite/ABC?pelada=s1' }}
           onGoogle={vi.fn()}
           onForgotPassword={vi.fn()}
         />
@@ -135,19 +132,14 @@ describe('AuthForm', () => {
     fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'ana-voleio' } });
     fireEvent.change(screen.getByLabelText('E-mail'), { target: { value: 'ana@example.com' } });
     fireEvent.change(screen.getByLabelText('Senha'), { target: { value: 'senha-segura' } });
-    fireEvent.change(screen.getByLabelText('Código do atleta'), {
-      target: { value: 'abcd1234' },
-    });
+    expect(screen.queryByLabelText('Código do atleta')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Criar conta' }));
     await waitFor(() =>
-      expect(signUp).toHaveBeenCalledWith(
-        'ana@example.com',
-        'senha-segura',
-        'Ana',
-        'ana-voleio',
-        'ABCD1234',
-        undefined,
-      ),
+      expect(signUp).toHaveBeenCalledWith('ana@example.com', 'senha-segura', 'Ana', 'ana-voleio', {
+        athleteInviteToken: 'token-seguro',
+        returnTo: '/convite/ABC?pelada=s1',
+        captchaToken: undefined,
+      }),
     );
   });
 
@@ -272,6 +264,31 @@ function renderOnboarding(
 }
 
 describe('UsernameOnboardingPage', () => {
+  it('salvar username conserva o destino do callback e não consome retorno intermediário', async () => {
+    localStorage.clear();
+    authSessionMock.current = {
+      session: null,
+      account: null,
+      state: { kind: 'onboarding', userId: 'u1', playerId: 'p1' },
+      authClient: authClientMock,
+      retry: vi.fn(),
+      completeUsername: vi.fn().mockResolvedValue(undefined),
+      signOut: vi.fn(),
+    };
+    render(
+      <MemoryRouter
+        initialEntries={['/escolher-username?proxima=%2Fconvite%2FABC123%3Fpelada%3Ds1%23entrada']}
+      >
+        <UsernameOnboardingPage />
+        <LocationDisplay />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Nome de usuário'), { target: { value: 'ana-voleio' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continuar' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/convite/ABC123?pelada=s1#entrada'),
+    );
+  });
   it('completes username onboarding and returns to intended route', async () => {
     const completeUsername = vi.fn().mockResolvedValue(undefined);
     renderOnboarding({ completeUsername });

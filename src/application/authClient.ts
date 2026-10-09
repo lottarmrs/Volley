@@ -1,5 +1,6 @@
 import type { Session } from '@supabase/supabase-js';
 import type { AssuranceLevel } from './authSession';
+import type { SignupOptions } from '@shared/types';
 
 export interface AuthClient {
   getSession(): Promise<Session | null>;
@@ -10,9 +11,9 @@ export interface AuthClient {
     password: string,
     name: string,
     username: string,
-    claimCode?: string,
-    captchaToken?: string,
+    options?: SignupOptions,
   ): Promise<void>;
+  clearSignupIntent(): Promise<void>;
   signInWithGoogle(): Promise<void>;
   linkGoogleIdentity(): Promise<void>;
   isGoogleEnabled(): Promise<boolean>;

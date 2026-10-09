@@ -6,6 +6,9 @@ import {
   rememberReturnTo,
   resolveReturnTo,
   withReturnTo,
+  peekReturnTo,
+  clearReturnTo,
+  locationReturnPath,
 } from './authReturnTo';
 
 /**
@@ -110,4 +113,62 @@ test('armazenamento indisponivel nao derruba a entrada', () => {
 
   assert.doesNotThrow(() => rememberReturnTo('/agenda', quebrado));
   assert.equal(resolveReturnTo({ search: '', locationState: null, storage: quebrado }), '/painel');
+});
+
+test('o destino completo atravessa três etapas sem consumir o retorno', () => {
+  const storage = memoriaFalsa();
+  const destination = locationReturnPath({
+    pathname: '/convite/ABC123',
+    search: '?pelada=s1',
+    hash: '#entrada',
+  });
+  assert.equal(destination, '/convite/ABC123?pelada=s1#entrada');
+  rememberReturnTo(destination, storage);
+  for (let step = 0; step < 3; step++)
+    assert.equal(peekReturnTo(storage), '/convite/ABC123?pelada=s1#entrada');
+  assert.equal(
+    resolveReturnTo({ search: '', locationState: null, storage }),
+    '/convite/ABC123?pelada=s1#entrada',
+  );
+  assert.equal(peekReturnTo(storage), null);
+  rememberReturnTo(destination, storage);
+  clearReturnTo(storage);
+  assert.equal(peekReturnTo(storage), null);
+});
+
+test('destinos malformados não viram retorno externo', () => {
+  for (const value of [
+    '/\\exemplo.test',
+    '/%5cexemplo.test',
+    '/\n/host',
+    '/%00host',
+    '/%',
+    '//host',
+    'https://host',
+  ]) {
+    const storage = memoriaFalsa();
+    rememberReturnTo(value, storage);
+    assert.equal(
+      resolveReturnTo({
+        search: `?proxima=${encodeURIComponent(value)}`,
+        locationState: null,
+        storage,
+      }),
+      '/painel',
+      value,
+    );
+  }
+});
+
+test('state preserva query e fragmento da ação original', () => {
+  assert.equal(
+    resolveReturnTo({
+      search: '',
+      locationState: {
+        from: { pathname: '/convite/ABC123', search: '?pelada=s1', hash: '#entrada' },
+      },
+      storage: memoriaFalsa(),
+    }),
+    '/convite/ABC123?pelada=s1#entrada',
+  );
 });

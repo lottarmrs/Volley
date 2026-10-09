@@ -126,3 +126,4 @@ export type {
   WhatsAppListSlot,
   WhatsAppListTemplate,
 } from './shared/types/session';
+export * from './shared/types/invitations';

@@ -46,7 +46,7 @@ Em toda etapa, quatro famílias, nesta ordem:
 
 | # | Pergunta | Resposta |
 |---|----------|----------|
-| 1.1 | O destino sobrevive à confirmação por e-mail? | ✅ Sim: vai na URL **e** no armazenamento, aceita só caminho interno, vale uma volta. |
+| 1.1 | O destino sobrevive à confirmação por e-mail? | ✅ Caminho, query e fragmento vão no callback e no armazenamento; as etapas intermediárias leem sem consumir. O callback também funciona numa aba com armazenamento vazio (`authReturnTo.test.ts`, `authClient.test.ts`, `AuthGuard.spec.tsx`). URLs externas, barras invertidas, controles e percentuais malformados são recusados. |
 | 1.2 | E se a rede cair no meio do cadastro? | ❓ **Aberta.** Não verifiquei a mensagem. |
 | 1.3 | O que a pessoa já tem ao sair daqui? | Conta e perfil. **Não** tem comunidade, nem elenco, nem vínculo de atleta. |
 | 1.4 | O que a conta pede além do nome de usuário? | ✅ **Desde 2026-09-28.** A ficha do atleta: gênero, posição principal, altura e mão dominante são obrigatórios (apelido e posições secundárias, opcionais). A tela é `/completar-ficha` (`CompleteAthleteProfilePage.tsx`), com o mesmo `AthleteProfileForm` usado em Minha ficha e em Convidados. |

@@ -19,6 +19,8 @@ import { captchaSiteKey } from '../../app/auth/captchaEnv';
 import { validatePasswordLength } from '../../app/auth/passwordPolicy';
 import { searchPlayerByUsernameQuery } from '../../application/communityPlayerSearchUseCases';
 import { authErrorMessage } from '@app/authErrorMessage';
+import { withReturnTo } from '@app/authReturnTo';
+import type { SignupOptions } from '@shared/types';
 
 const USERNAME_PATTERN = /^[a-z0-9][a-z0-9_-]{1,28}[a-z0-9]$/;
 const BLOCKLIST = [
@@ -43,12 +45,14 @@ export interface AuthFormProps {
     password: string,
     name: string,
     username: string,
-    claimCode?: string,
-    captchaToken?: string,
+    options?: SignupOptions,
   ): Promise<void>;
   onGoogle(): Promise<void>;
   onForgotPassword(): void;
   googleEnabled?: boolean;
+  signupOptions?: SignupOptions;
+  signupLabel?: string;
+  signinTo?: string;
 }
 
 export function AuthForm({
@@ -59,6 +63,9 @@ export function AuthForm({
   onGoogle,
   onForgotPassword,
   googleEnabled = false,
+  signupOptions,
+  signupLabel = 'Criar conta',
+  signinTo,
 }: AuthFormProps) {
   const isSignUp = mode === 'signup';
   const [email, setEmail] = useState('');
@@ -69,7 +76,6 @@ export function AuthForm({
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
-  const [claimCode, setClaimCode] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | undefined>(undefined);
@@ -212,22 +218,16 @@ export function AuthForm({
     try {
       if (isSignUp) {
         const normalizedUsername = username.trim().toLowerCase();
-        const normalizedClaimCode = claimCode.trim().toUpperCase();
-        await onSignUp(
-          email,
-          password,
-          name.trim(),
-          normalizedUsername,
-          normalizedClaimCode || undefined,
+        await onSignUp(email, password, name.trim(), normalizedUsername, {
+          ...signupOptions,
           captchaToken,
-        );
+        });
         setSuccess('Conta criada com sucesso! Verifique seu e-mail ou tente fazer o login.');
         setName('');
         setUsername('');
         setPassword('');
         setConfirmPassword('');
         setConfirmEmail('');
-        setClaimCode('');
         setFieldErrors({});
         setUsernameAvailable(null);
       } else {
@@ -255,7 +255,7 @@ export function AuthForm({
       {/* Tab Header Switcher */}
       <div className="grid grid-cols-2 p-1.5 bg-base-300/50 border-b border-base-300/60 text-xs font-black uppercase tracking-wider text-center">
         <Link
-          to="/entrar"
+          to={signinTo ?? withReturnTo('/entrar', signupOptions?.returnTo)}
           className={`py-3 rounded-2xl transition-all duration-200 flex items-center justify-center gap-2 ${
             !isSignUp
               ? 'bg-primary text-primary-content shadow-md font-bold'
@@ -265,7 +265,7 @@ export function AuthForm({
           <LogIn className="w-4 h-4" /> Entrar
         </Link>
         <Link
-          to="/cadastro"
+          to={withReturnTo('/cadastro', signupOptions?.returnTo)}
           className={`py-3 rounded-2xl transition-all duration-200 flex items-center justify-center gap-2 ${
             isSignUp
               ? 'bg-primary text-primary-content shadow-md font-bold'
@@ -396,28 +396,6 @@ export function AuthForm({
                   <span>{fieldErrors.username}</span>
                 </p>
               )}
-            </div>
-          )}
-
-          {isSignUp && (
-            <div className="form-control">
-              <label
-                className="label text-[11px] font-bold uppercase tracking-wider text-base-content/70 pb-1"
-                htmlFor="auth-claim-code"
-              >
-                Código do atleta
-              </label>
-              <div className="relative">
-                <input
-                  id="auth-claim-code"
-                  type="text"
-                  placeholder="Código de convite"
-                  value={claimCode}
-                  onChange={(e) => setClaimCode(e.target.value)}
-                  className="input input-bordered w-full rounded-xl bg-base-100/60 focus:bg-base-100 transition-colors"
-                  disabled={loading}
-                />
-              </div>
             </div>
           )}
 
@@ -612,7 +590,7 @@ export function AuthForm({
               <span className="loading loading-spinner loading-xs"></span>
             ) : isSignUp ? (
               <>
-                <UserPlus className="w-4 h-4 mr-1" /> Criar conta
+                <UserPlus className="w-4 h-4 mr-1" /> {signupLabel}
               </>
             ) : (
               <>

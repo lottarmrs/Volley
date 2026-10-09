@@ -39,6 +39,7 @@ function fakeAuthClient(options: {
     onSessionChange: () => () => {},
     signIn: async () => {},
     signUp: async () => {},
+    clearSignupIntent: async () => {},
     signInWithGoogle: async () => {},
     linkGoogleIdentity: async () => {},
     requestPasswordRecovery: async () => {},

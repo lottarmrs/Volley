@@ -1,6 +1,7 @@
 import { isSupabaseConfigured, supabase, supabaseKey, supabaseUrl } from '../../lib/supabaseClient';
 
 import type { AuthClient, MfaEnrollment } from '@app/authClient';
+import { withReturnTo } from '@app/authReturnTo';
 export type { AuthClient, MfaEnrollment };
 
 type AuthSettings = { external?: Record<string, boolean> };
@@ -39,16 +40,27 @@ export function createAuthClient(
       });
       fail(error);
     },
-    async signUp(email, password, name, username, claimCode, captchaToken) {
+    async signUp(email, password, name, username, options = {}) {
       const { error } = await auth.signUp({
         email,
         password,
         options: {
-          data: { name, username, claim_code: claimCode },
-          captchaToken,
-          emailRedirectTo: `${location.origin}/auth/callback`,
+          data: {
+            name,
+            username,
+            ...(options.athleteInviteToken
+              ? { athlete_invite_token: options.athleteInviteToken }
+              : {}),
+            ...(options.entryIntent ? { signup_entry_intent: options.entryIntent } : {}),
+          },
+          captchaToken: options.captchaToken,
+          emailRedirectTo: `${location.origin}${withReturnTo('/auth/callback', options.returnTo)}`,
         },
       });
+      fail(error);
+    },
+    async clearSignupIntent() {
+      const { error } = await auth.updateUser({ data: { signup_entry_intent: null } });
       fail(error);
     },
     async signInWithGoogle() {
@@ -153,6 +165,9 @@ const unavailableAuthClient: AuthClient = {
     throw unavailable;
   },
   signUp: async () => {
+    throw unavailable;
+  },
+  clearSignupIntent: async () => {
     throw unavailable;
   },
   signInWithGoogle: async () => {

@@ -6,6 +6,72 @@ function fakeAuth(mfa: Record<string, (value?: unknown) => Promise<unknown>>) {
   return { mfa } as never;
 }
 
+test('cadastro usa o contexto do convite e callback completo sem código livre', async () => {
+  let payload: unknown;
+  const client = createAuthClient(
+    {
+      signUp: async (value: unknown) => {
+        payload = value;
+        return { error: null };
+      },
+    } as never,
+    { origin: 'https://panelinha.test' },
+  );
+  await client.signUp('ana@example.com', 'senha-segura', 'Ana', 'ana', {
+    captchaToken: 'captcha',
+    athleteInviteToken: 'token-seguro',
+    returnTo: '/convite/ABC123?pelada=s1#entrada',
+    entryIntent: { kind: 'community', code: 'ABC123', sessionId: 's1' },
+  });
+  assert.deepEqual(payload, {
+    email: 'ana@example.com',
+    password: 'senha-segura',
+    options: {
+      data: {
+        name: 'Ana',
+        username: 'ana',
+        athlete_invite_token: 'token-seguro',
+        signup_entry_intent: { kind: 'community', code: 'ABC123', sessionId: 's1' },
+      },
+      captchaToken: 'captcha',
+      emailRedirectTo:
+        'https://panelinha.test/auth/callback?proxima=%2Fconvite%2FABC123%3Fpelada%3Ds1%23entrada',
+    },
+  });
+});
+
+test('cadastro comum não transmite token e descarta retorno externo', async () => {
+  let payload: any;
+  const client = createAuthClient(
+    {
+      signUp: async (value: unknown) => {
+        payload = value;
+        return { error: null };
+      },
+    } as never,
+    { origin: 'https://panelinha.test' },
+  );
+  await client.signUp('a@example.com', 'senha-segura', 'Ana', 'ana', { returnTo: '//host' });
+  assert.equal(payload.options.emailRedirectTo, 'https://panelinha.test/auth/callback');
+  assert.equal(payload.options.data.athlete_invite_token, undefined);
+  assert.equal('claim_code' in payload.options.data, false);
+});
+
+test('pedido concluído limpa somente a intenção de cadastro', async () => {
+  let payload: unknown;
+  const client = createAuthClient(
+    {
+      updateUser: async (value: unknown) => {
+        payload = value;
+        return { error: null };
+      },
+    } as never,
+    { origin: 'https://panelinha.test' },
+  );
+  await client.clearSignupIntent();
+  assert.deepEqual(payload, { data: { signup_entry_intent: null } });
+});
+
 test('Google sign-in uses callback route', async () => {
   let options: unknown;
   const client = createAuthClient(
@@ -128,7 +194,7 @@ test('signOutOthers calls auth.signOut with scope "others"', async () => {
   assert.deepEqual(options, { scope: 'others' });
 });
 
-test('sign-up forwards the claim code as auth metadata and returns the confirmation link to this origin', async () => {
+test('cadastro comum retorna confirmação à origem sem código de ficha', async () => {
   let payload: unknown;
   const client = createAuthClient(
     {
@@ -139,12 +205,12 @@ test('sign-up forwards the claim code as auth metadata and returns the confirmat
     } as never,
     { origin: 'https://panelinha.test' },
   );
-  await client.signUp('ana@example.com', 'senha-segura', 'Ana', 'ana-voleio', 'ABCD1234');
+  await client.signUp('ana@example.com', 'senha-segura', 'Ana', 'ana-voleio');
   assert.deepEqual(payload, {
     email: 'ana@example.com',
     password: 'senha-segura',
     options: {
-      data: { name: 'Ana', username: 'ana-voleio', claim_code: 'ABCD1234' },
+      data: { name: 'Ana', username: 'ana-voleio' },
       captchaToken: undefined,
       emailRedirectTo: 'https://panelinha.test/auth/callback',
     },

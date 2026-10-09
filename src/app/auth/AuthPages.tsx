@@ -18,7 +18,7 @@ import {
 import { AuthForm } from '../../components/account/AuthForm';
 import type { MfaEnrollment } from '@app/authClient';
 import { useAuthSession } from './useAuthSession';
-import { resolveTransitionDestination, routeForAuthState } from './authRoutes';
+import { resolveTransitionDestination, routeForAuthState, isAuthOnlyPath } from './authRoutes';
 import type { RouteLocation } from './authRoutes';
 import { CaptchaField } from './CaptchaField';
 import { captchaSiteKey } from './captchaEnv';
@@ -27,7 +27,16 @@ import { OtpInput } from '../../ui/OtpInput';
 import { normalizeHandle, validateHandle } from '@logic/handle';
 import { useHandleAvailability } from '@hooks/useHandleAvailability';
 import { useGoogleAuthEnabled } from '@hooks/useGoogleAuthEnabled';
-import { RETURN_TO_PARAM, rememberReturnTo, resolveReturnTo } from '@app/authReturnTo';
+import {
+  RETURN_TO_PARAM,
+  rememberReturnTo,
+  resolveReturnTo,
+  withReturnTo,
+  peekReturnTo,
+  isSafeReturnTo,
+  locationReturnPath,
+  clearReturnTo,
+} from '@app/authReturnTo';
 
 /** O destino pode chegar por tres caminhos, em ordem de confianca: a URL
  *  (sobrevive ao recarregamento e ao e-mail de confirmacao), o `state` do
@@ -141,8 +150,17 @@ export function LoginPage({ mode }: { mode: 'signin' | 'signup' }) {
 
   useEffect(() => {
     if (state.kind === 'initializing' || state.kind === 'anonymous') return;
+    const target = resolveReturnTo({
+      search: location.search,
+      locationState: location.state,
+      consume: false,
+    });
+    rememberReturnTo(target);
+    const forced = routeForAuthState(state);
     navigate(
-      routeForAuthState(state) ?? destinationFromLocationState(location.state, location.search),
+      forced
+        ? withReturnTo(forced, target)
+        : destinationFromLocationState(location.state, location.search),
       { replace: true },
     );
   }, [state, navigate, location.state, location.search]);
@@ -171,6 +189,13 @@ export function LoginPage({ mode }: { mode: 'signin' | 'signup' }) {
           loading={false}
           onSignIn={authClient.signIn}
           onSignUp={authClient.signUp}
+          signupOptions={{
+            returnTo: resolveReturnTo({
+              search: location.search,
+              locationState: location.state,
+              consume: false,
+            }),
+          }}
           onGoogle={authClient.signInWithGoogle}
           googleEnabled={googleEnabled}
           onForgotPassword={() => navigate('/recuperar-senha')}
@@ -241,9 +266,15 @@ export function UsernameOnboardingPage() {
             setError(null);
             try {
               await completeUsername(handle);
-              const from = (location.state as { from?: { pathname?: string } } | null)?.from
-                ?.pathname;
-              navigate(from ?? '/', { replace: true });
+              navigate(
+                resolveReturnTo({
+                  search: location.search,
+                  locationState: location.state,
+                  consume: false,
+                  fallback: '/',
+                }),
+                { replace: true },
+              );
             } catch (cause) {
               setError(
                 cause instanceof Error ? cause.message : 'Não foi possível salvar o username.',
@@ -470,8 +501,23 @@ export function AuthTransitionPage() {
   useEffect(() => {
     if (state.kind === 'initializing') return;
     const from = (location.state as { from?: RouteLocation } | null)?.from;
-    navigate(resolveTransitionDestination(state, from), { replace: true });
-  }, [state, navigate, location.state]);
+    const urlTarget = new URLSearchParams(location.search).get(RETURN_TO_PARAM);
+    const target = isSafeReturnTo(urlTarget)
+      ? urlTarget
+      : (peekReturnTo() ??
+        (from && !isAuthOnlyPath(from.pathname) ? locationReturnPath(from) : null));
+    rememberReturnTo(target);
+    const forced = routeForAuthState(state);
+    navigate(
+      target
+        ? forced && state.kind !== 'anonymous'
+          ? withReturnTo(forced, target)
+          : target
+        : resolveTransitionDestination(state, from),
+      { replace: true },
+    );
+    if (!forced || state.kind === 'anonymous') clearReturnTo();
+  }, [state, navigate, location.state, location.search]);
   return <AuthLoadingPage />;
 }
 

@@ -69,3 +69,8 @@ npx playwright test -c e2e/local-stack/playwright.config.ts torneio.spec.ts
 Reserve a conta Organizador e os atletas 13 a 36 durante o ensaio. Cada execução cria uma
 comunidade e seis contas locais com MFA. Os dados ficam no Docker para conferência. As capturas
 ficam em `test-results` até a próxima execução. O teste não encerra outras peladas.
+
+Na final, o ensaio dá um toque curto por ponto e confirma o total de eventos no banco
+antes de prosseguir. A pausa de 250 ms entre toques respeita a proteção de 200 ms contra
+clique duplo. Segurar o botão durante a rolagem da virada de set pode soltar o clique
+fora do alvo.

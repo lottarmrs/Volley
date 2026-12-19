@@ -244,7 +244,21 @@ test('seis admins avaliam, sorteiam 24 atletas e fecham o torneio com playoffs',
     if (i) await page.getByRole('button', { name: /Próxima Partida/i }).click();
     const ponto = page.getByRole('button', { name: /\+1/ }).nth(i === 7 ? 1 : 0);
     if (i === 7) {
-      for (let n = 0; n < 24; n++) await ponto.click({ delay: 300 });
+      for (let n = 1; n <= 24; n++) {
+        await ponto.click();
+        await expect
+          .poll(async () => {
+            const { count, error } = await org
+              .from('point_events')
+              .select('id', { count: 'exact', head: true })
+              .eq('session_id', sessionId)
+              .is('deleted_at', null);
+            if (error) throw error;
+            return count;
+          })
+          .toBe(7 + n);
+        if (n < 24) await page.waitForTimeout(250);
+      }
     } else {
       await ponto.click();
       page.once('dialog', (d) => void d.accept());

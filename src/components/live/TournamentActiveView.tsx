@@ -27,6 +27,7 @@ import {
   calculateTournamentMVP,
   calculateTournamentAwards,
   getHighestScoreMatch,
+  matchTotals,
   getMostBalancedMatch,
   getLongestWinStreak,
   getTeamDisplayName,
@@ -344,7 +345,7 @@ export const TournamentActiveView = ({
             Status
           </div>
           <div className="stat-value text-base font-bold uppercase text-base-content">
-            {PHASE_LABEL[phase]}
+            {progress.isComplete ? 'Jogos concluídos' : PHASE_LABEL[phase]}
           </div>
         </div>
         <div className="stat">
@@ -378,8 +379,10 @@ export const TournamentActiveView = ({
             Regra
           </div>
           <div className="stat-value text-base font-bold uppercase text-base-content">
-            Até {activeSession.config?.maxPoints} -{' '}
-            {activeSession.config?.tieBreakMethod === 'direct_3' ? '3 direto' : 'Vai a 2'}
+            {currentGame?.setTargets?.length
+              ? 'Sets ' + currentGame.setTargets.join('/')
+              : 'Até ' + activeSession.config?.maxPoints}{' '}
+            - {activeSession.config?.tieBreakMethod === 'direct_3' ? '3 direto' : 'Vai a 2'}
           </div>
         </div>
       </div>
@@ -509,8 +512,8 @@ export const TournamentActiveView = ({
                 {currentGame.status === 'walkover' ? 'Jogo encerrado por W.O.' : 'Jogo Encerrado'}
               </p>
               <p className="text-2xl font-bold font-mono text-base-content">
-                {currentGame.scoreA} <span className="text-base-content/55">×</span>{' '}
-                {currentGame.scoreB}
+                {matchTotals(currentGame).scoreA} <span className="text-base-content/55">×</span>{' '}
+                {matchTotals(currentGame).scoreB}
               </p>
               <p className="text-[10px] font-bold text-base-content/60 uppercase">
                 Vitória: {sessionTeams.find((t) => t.id === currentGame.winnerTeamId)?.name}
@@ -876,7 +879,9 @@ export const TournamentActiveView = ({
                 </span>
               </div>
               <p className="px-4 pt-3 text-[9px] font-bold uppercase text-base-content/60">
-                Critérios: pontos, vitórias, saldo, pontos pró, confronto direto e pontos contra.
+                Critérios: pontos, saldo, confronto direto (apenas entre dois empatados), vitórias,
+                pontos pró e menos pontos contra. Em empate total, vale a ordem de aparição na
+                tabela inicial.
               </p>
               <div className="overflow-x-auto">
                 <table className="table table-zebra table-sm text-[10px] font-mono">
@@ -1014,7 +1019,7 @@ export const TournamentActiveView = ({
                         {isDone ? (
                           <div className="flex flex-col items-center">
                             <span className="text-[10px] font-bold font-mono text-accent mx-1.5 leading-none">
-                              {g.scoreA}×{g.scoreB}
+                              {matchTotals(g).scoreA}×{matchTotals(g).scoreB}
                             </span>
                             {g.sets && g.sets.length > 0 && (
                               <span className="text-[7px] text-base-content/50 font-mono mt-0.5 scale-90 whitespace-nowrap">

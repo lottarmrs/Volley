@@ -1,5 +1,11 @@
 # HANDOFF — Panelinha
 
+> **2026-12-19 — torneio dentro da pelada.** Ensaio local com seis administradores,
+> 24 inscritos, quatro times, todos contra todos, terceiro lugar e final. A carta explica
+> as médias filtradas. A divisão usa os fundamentos capturados no sorteio, inclusive na
+> edição. O resultado das decisões define o pódio e o relatório soma todos os sets.
+> Roteiro e limites em `docs/verification/2026-12-19-torneio.md`.
+
 > **2026-10-09 — compartilhamento e entrada por link.** Branch `exec/compartilhar`.
 > Compartilhamento chama o menu nativo no gesto e oferece alternativas explícitas quando
 > indisponível. Dono/admin emite convite pessoal na ficha; cadastro promove o mesmo atleta,

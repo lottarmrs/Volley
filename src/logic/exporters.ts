@@ -8,7 +8,7 @@ import {
   Division,
   Position,
 } from '../types';
-import { TournamentStanding, TournamentMVP, TournamentAwards } from './tournament';
+import { TournamentStanding, TournamentMVP, TournamentAwards, matchTotals } from './tournament';
 import { isCreditedPoint } from './match';
 import { shareMessage } from './share';
 
@@ -291,7 +291,7 @@ export function formatTournamentGameForWhatsApp(input: {
   return [
     `🏐 Resultado do jogo`,
     ``,
-    `${teamA?.name || 'Time A'} ${input.game.scoreA} x ${input.game.scoreB} ${teamB?.name || 'Time B'}${parciais}`,
+    `${teamA?.name || 'Time A'} ${matchTotals(input.game).scoreA} x ${matchTotals(input.game).scoreB} ${teamB?.name || 'Time B'}${parciais}`,
     ``,
     `Vencedor: ${winner?.name || 'A definir'}`,
     ``,

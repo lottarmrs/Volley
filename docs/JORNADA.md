@@ -151,7 +151,8 @@ Levantado em 2026-09-25 — [spec](superpowers/specs/2026-09-25-avaliacao-da-com
 | 4b.5 | E se o elenco estiver vazio? | ✅ "Ninguém no elenco ainda." `EvaluationRosterView.spec.tsx`. |
 | 4b.6 | Quem avalia vê a nota dos outros? | ✅ Não, nem a média enquanto avalia: a média puxaria a nota para ela. Desde 2026-09-29 a média aparece **fora** da tela de avaliação, na aba "Avaliação" da carta do atleta (decisão do usuário) — quem avalia pode consultá-la antes de avaliar. |
 | 4b.7 | E sem sinal? | ✅ "A avaliação precisa de conexão." Salvar que falha guarda o comando e repete com o mesmo identificador. |
-| 4b.8 | Atleta sem avaliação entra no sorteio? | ✅ Com a média dos avaliados daquela pelada (ou 5), e o resultado avisa quantos foram estimados. |
+| 4b.8 | Atleta sem avaliação entra no sorteio? | ✅ Cada fundamento ausente recebe a média das notas observadas dos confirmados ou 5 se nenhuma existir. O aviso conta inclusive quem tem avaliação parcial. |
+| 4b.9 | E se um administrador revisa a nota ou há desvios? | ✅ Vale a avaliação mais recente de cada pessoa. Por fundamento, até 3 notas entram todas. A partir de 4, a distância até a mediana deve ser no máximo o maior valor entre 1,75 e 2,5 vezes a mediana das distâncias. A carta mostra quantas entraram. Ver `avaliacaoDaComunidade.dbtest.ts` e `torneio.spec.ts`. |
 | 4b.9 | O toque no trilho do deslizante grava a nota num celular real? | ❓ **Aberta.** Provado por teste de componente e pelo teclado na bancada; o toque com dedo não foi verificado. |
 
 ---
@@ -206,8 +207,10 @@ horário e local) e a lista de peladas da comunidade também.
 | 8.3 | A lista precisa estar fechada? | ✅ Sim: com a lista aberta o sortear explica e devolve para a pelada (`drawGateUseCases`). |
 | 8.4 | O que o sortear pede? | ✅ Formato → regras → revisão → times (→ tabela, no torneio), com as peças do antigo assistente. |
 | 8.5 | E se a pessoa sai no meio? | ✅ O rascunho fica guardado por pelada (`vpg_sorteio_<id>`) e volta ao recarregar; se a lista mudou, as regras ficam e os times são refeitos (`drawDraftUseCases.test.ts`). |
-| 8.6 | Quando o banco fica sabendo? | ✅ Só em "Começar a pelada": times, jogos e a pelada, nessa ordem, o que congela as regras e inicia no servidor (`targetSessionLifecycle.test.ts`). Antes disso nada é gravado. |
+| 8.6 | Quando o banco fica sabendo? | ✅ Ao gerar times, o banco registra os dados autorizados para o sorteio. Ao começar, grava times, jogos e a pelada, nessa ordem, congela as regras e inicia a sessão (`targetSessionLifecycle.test.ts`). |
 | 8.7 | E sem conta? | ✅ O assistente local, a partir da lista colada em `/comecar` (E2E `05-session-wizard.spec.ts`). |
+| 8.8 | E se o torneio tem menos de quatro times? | ✅ Nos playoffs de todos contra todos só há final. Com dois times, o mata-mata sempre tem um jogo (`tournament.test.ts`). |
+| 8.9 | Quem vai à final e quem é campeão? | ✅ Nos playoffs, a classificação da fase inicial define 1º × 2º e, com quatro ou mais times, 3º × 4º. Em empate total, vale a ordem de aparição na tabela inicial. O resultado da final define o campeão na tela, no histórico e no relatório (`torneio.spec.ts`, `reports.test.ts`). |
 
 ---
 

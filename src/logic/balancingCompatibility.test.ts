@@ -5,6 +5,7 @@ import { balanceSnapshots } from './balancing';
 import {
   adaptBalanceCandidatesToDivisions,
   balanceTeams,
+  recalculateDivisionDiagnostics,
   computeAttributeFallback,
   mapPlayerToBalanceSnapshot,
   mapPlayersToBalanceSnapshots,
@@ -207,4 +208,37 @@ test('different display projections cannot change fixed candidate assignments or
     high[0].teams.find((team) => team.playerIds.includes('a'))?.strengthSnapshot?.overall,
     low[0].teams.find((team) => team.playerIds.includes('a'))?.strengthSnapshot?.overall,
   );
+});
+
+test('a divisão autorizada usa os fundamentos do sorteio mesmo depois de renomear um time', () => {
+  const players = ['a', 'b', 'c', 'd'].map((id) => ({ ...player, id }));
+  const snapshots = mapPlayersToBalanceSnapshots(players).map((s) => ({
+    ...s,
+    attack: 5,
+    defense: 5,
+    serve: 5,
+    reception: 5,
+    setting: 5,
+    block: 5,
+    speed: 5,
+    stamina: 5,
+    gameVision: 5,
+    consistency: 5,
+    emotionalControl: 5,
+    heightCm: null,
+  }));
+  const candidates = balanceSnapshots(snapshots, 2, compatibilityConfig);
+  const [div] = adaptBalanceCandidatesToDivisions({
+    candidates,
+    players,
+    sessionId: 's',
+    config: compatibilityConfig,
+    authorized: true,
+  });
+  assert.equal(div.teams[0].strengthSnapshot?.overall, 50);
+  div.teams[0].name = 'Azul';
+  const edited = recalculateDivisionDiagnostics(div, players, compatibilityConfig);
+  assert.equal(edited.teams[0].strengthSnapshot?.attack, 5);
+  assert.equal(edited.teams[0].strengthSnapshot?.overall, 50);
+  assert.equal(edited.score, div.score);
 });

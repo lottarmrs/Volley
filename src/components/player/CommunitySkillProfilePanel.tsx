@@ -97,9 +97,35 @@ export const CommunitySkillProfileResult: React.FC<{ communityId: string; player
         </table>
       </div>
       <p className="text-sm text-base-content/75">
-        Notas utilizadas mostra quantas avaliações entraram na média após a filtragem. Dados
-        consultados em {new Date(profile.calculated_at).toLocaleString('pt-BR')}.
+        A coluna “Notas utilizadas” mostra quantas notas entraram na média. Dados consultados em{' '}
+        {new Date(profile.calculated_at).toLocaleString('pt-BR')}.
       </p>
+      <details className="text-sm">
+        <summary className="cursor-pointer py-3 font-semibold">
+          Como a nota entra no sorteio
+        </summary>
+        <div className="space-y-2">
+          <p>
+            Cada fundamento tem sua própria média. Vale a última avaliação de cada administrador,
+            com o mesmo peso. Zero conta como nota. Um campo em branco fica de fora. A autoavaliação
+            só é permitida quando não há outro avaliador e deixa de contar assim que outra pessoa
+            avalia o atleta.
+          </p>
+          <p>
+            Com até três notas, usamos todas. A partir de quatro, medimos a distância de cada nota
+            até a mediana. Excluímos as distâncias maiores que 1,75 ponto e também maiores que 2,5
+            vezes a mediana das distâncias. Se sobrarem menos de duas notas, usamos todas.
+          </p>
+          <p>
+            Por exemplo, com 0, 6, 7, 7, 7 e 8 no saque, o zero fica fora e a média é 7,0. A média é
+            arredondada para uma casa decimal.
+          </p>
+          <p>
+            Se faltar uma nota, o sorteio usa a média do fundamento entre os confirmados que têm
+            nota ou 5 se ninguém tiver. A estimativa não altera a ficha.
+          </p>
+        </div>
+      </details>
     </div>
   );
 };

@@ -70,6 +70,68 @@ test('generateTournamentSchedule creates expected match counts and no self match
   }
 });
 
+test('mata-mata de duas equipes não pode ficar sem nenhum jogo', () => {
+  const jogos = generateTournamentSchedule(teamIds.slice(0, 2), 'knockout', {
+    ...config,
+    format: 'knockout',
+    teamCount: 2,
+    hasFinal: false,
+  });
+  assert.deepEqual(
+    jogos.map((j) => j.stage),
+    ['final'],
+  );
+});
+
+test('playoffs com dois ou três times só têm final e nunca exigem quarto colocado', () => {
+  for (const n of [2, 3]) {
+    const jogos = generateTournamentSchedule(teamIds.slice(0, n), 'round_robin', {
+      ...config,
+      teamCount: n,
+      roundRobinPlayoffs: true,
+    });
+    assert.deepEqual(
+      jogos.filter((j) => j.stage !== 'group').map((j) => j.stage),
+      ['final'],
+    );
+  }
+});
+
+test('empate circular de três equipes usa os totais antes da ordem de entrada', () => {
+  const jogos = [
+    ['a', 'b', 11],
+    ['b', 'c', 13],
+    ['c', 'a', 15],
+  ].map(([a, b, score], i) =>
+    game({
+      id: String(i),
+      teamAId: String(a),
+      teamBId: String(b),
+      scoreA: Number(score),
+      scoreB: Number(score) - 1,
+      winnerTeamId: String(a),
+      loserTeamId: String(b),
+      status: 'finished',
+    }),
+  );
+  for (const ids of [
+    ['a', 'b', 'c'],
+    ['c', 'b', 'a'],
+  ]) {
+    assert.deepEqual(
+      calculateTournamentStandings(jogos, ids, config.classificationPoints).map((r) => [
+        r.teamId,
+        r.pointsFor,
+      ]),
+      [
+        ['c', 27],
+        ['a', 25],
+        ['b', 23],
+      ],
+    );
+  }
+});
+
 test('generateTournamentSchedule sorts matches by round ascending', () => {
   const formats = ['round_robin', 'double_round_robin', 'groups_knockout', 'group_stage'] as const;
   for (const format of formats) {
@@ -432,4 +494,74 @@ test('calculateTournamentStandings with multi-set games sums set points correctl
   assert.equal(standings[1].pointsFor, 21);
   assert.equal(standings[1].pointsAgainst, 29);
   assert.equal(standings[1].pointDifference, -8);
+});
+
+test('empate total mantém os confrontos após uma releitura fora de ordem', () => {
+  const fase = [
+    ['a', 'b'],
+    ['b', 'c'],
+    ['c', 'a'],
+  ].map(([a, b], i) =>
+    game({
+      id: String(i),
+      sequenceNumber: i + 1,
+      teamAId: a,
+      teamBId: b,
+      status: 'finished',
+      scoreA: 1,
+      scoreB: 0,
+      winnerTeamId: a,
+      loserTeamId: b,
+      stage: 'group',
+    }),
+  );
+  const final = game({
+    id: 'fim',
+    sequenceNumber: 4,
+    teamAId: 'rank:1',
+    teamBId: 'rank:2',
+    stage: 'final',
+    metadata: { originalTeamAId: 'rank:1', originalTeamBId: 'rank:2' },
+  });
+  for (const jogos of [fase, [...fase].reverse()]) {
+    const classificacao = calculateTournamentStandings(
+      jogos,
+      ['b', 'a', 'c'],
+      config.classificationPoints,
+    );
+    const partida = propagateKnockoutResults([...jogos, final], 'session', config).at(-1)!;
+    assert.deepEqual(
+      classificacao.map((t) => t.teamId),
+      ['a', 'b', 'c'],
+    );
+    assert.deepEqual([partida.teamAId, partida.teamBId], ['a', 'b']);
+  }
+});
+
+test('a classificação jamais troca os lados de uma decisão já disputada', () => {
+  const final = game({
+    id: 'fim',
+    sequenceNumber: 4,
+    teamAId: 'b',
+    teamBId: 'a',
+    stage: 'final',
+    status: 'finished',
+    scoreA: 1,
+    scoreB: 0,
+    winnerTeamId: 'b',
+    loserTeamId: 'a',
+    metadata: { originalTeamAId: 'rank:1', originalTeamBId: 'rank:2' },
+  });
+  const fase = game({
+    id: '1',
+    sequenceNumber: 1,
+    teamAId: 'a',
+    teamBId: 'b',
+    status: 'finished',
+    scoreA: 1,
+    scoreB: 0,
+    winnerTeamId: 'a',
+    stage: 'group',
+  });
+  assert.deepEqual(propagateKnockoutResults([fase, final], 'session', config)[1], final);
 });

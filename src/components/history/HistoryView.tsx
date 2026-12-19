@@ -53,9 +53,9 @@ import {
   calculateTournamentStandings,
   calculateTournamentMVP,
   getHighestScoreMatch,
+  matchTotals,
   getMostBalancedMatch,
   getLongestWinStreak,
-  getFinalStandingsKnockout,
   isResultGame,
 } from '../../logic/tournament';
 import { TournamentBracket } from '../tournament/TournamentBracket';
@@ -537,20 +537,12 @@ function SessionDetailView({
   const standings = useMemo(() => {
     if (session.type !== 'tournament') return null;
     const cfg = session.config as TournamentConfig;
-    const baseStandings = calculateTournamentStandings(
+    return calculateTournamentStandings(
       games.filter((g) => g.sessionId === session.id),
       session.teamIds,
       cfg?.classificationPoints || { win: 3, loss: 0 },
     );
-    if (cfg?.format === 'knockout' || cfg?.format === 'groups_knockout') {
-      return getFinalStandingsKnockout(
-        games.filter((g) => g.sessionId === session.id),
-        sessionTeams,
-        baseStandings,
-      );
-    }
-    return baseStandings;
-  }, [session, games, sessionTeams]);
+  }, [session, games]);
 
   const format =
     session.config?.type === 'tournament' ? (session.config as any).format : 'round_robin';
@@ -1145,13 +1137,13 @@ function SessionDetailView({
                             <span
                               className={game.winnerTeamId === game.teamAId ? 'text-primary' : ''}
                             >
-                              {game.scoreA}
+                              {matchTotals(game).scoreA}
                             </span>
                             <span className="text-white/20">×</span>
                             <span
                               className={game.winnerTeamId === game.teamBId ? 'text-primary' : ''}
                             >
-                              {game.scoreB}
+                              {matchTotals(game).scoreB}
                             </span>
                           </div>
                           <span

@@ -18,7 +18,11 @@ import {
   evaluateTeamSolution,
   getQualityLabel,
 } from './balancing';
-import { calculateGeneralOverall, calculatePositionOverall } from './calculations';
+import {
+  calculateGeneralOverall,
+  calculatePositionOverall,
+  calculateHeightScore,
+} from './calculations';
 import type { PartnershipMatrix } from './partnershipHistory';
 import { generateUUID } from './uuid';
 
@@ -247,16 +251,40 @@ function assignLabelsToDivisions(divisions: Division[]): void {
   );
 }
 
+export function snapshotRating(s: PlayerBalanceSnapshot): number {
+  const mean =
+    (s.attack +
+      s.defense +
+      s.serve +
+      s.reception +
+      s.setting +
+      s.block +
+      s.speed +
+      s.stamina +
+      s.gameVision +
+      s.consistency +
+      s.emotionalControl) /
+    11;
+  return Math.round(10 * (mean * 0.95 + calculateHeightScore(s.heightCm) * 0.05));
+}
+
 function displayContext(
   solution: TeamSolution,
   players: Player[],
   positionOverrides: Partial<Record<string, Position>>,
   overallProjection: OverallProjection,
+  authorized = false,
 ): {
   overalls: number[];
   forms: number[];
   metrics: TeamMetrics[];
 } {
+  if (authorized)
+    return {
+      overalls: solution.teams.map((team) => average(team.map(snapshotRating))),
+      forms: solution.teams.map(() => 0),
+      metrics: solution.teams.map((team, index) => calculateTeamMetrics(index, team)),
+    };
   const playerById = new Map(players.map((player) => [player.id, player]));
   const overallByParticipant = new Map(
     players.map((player) => [player.id, overallProjection(player, positionOverrides[player.id])]),
@@ -292,6 +320,7 @@ export function adaptBalanceCandidatesToDivisions(input: {
   sessionId: string;
   config?: TournamentConfig | FreePlayConfig;
   overallProjection?: OverallProjection;
+  authorized?: boolean;
 }): Division[] {
   const positionOverrides = input.config?.playerPositions ?? {};
   const overallProjection = input.overallProjection ?? calculateDisplayOverall;
@@ -301,6 +330,7 @@ export function adaptBalanceCandidatesToDivisions(input: {
       input.players,
       positionOverrides,
       overallProjection,
+      input.authorized,
     );
     const diagnostics = attachDisplayDiagnostics(candidate, context.overalls, context.forms);
     return {
@@ -330,6 +360,7 @@ export function adaptBalanceCandidatesToDivisions(input: {
       iterations: candidate.iterations,
       runtimeMillis: candidate.runtimeMillis,
       rawSolution: candidate.solution,
+      ...(input.authorized ? { authorized: true } : {}),
     };
   });
   assignLabelsToDivisions(divisions);
@@ -370,7 +401,10 @@ export function recalculateDivisionDiagnostics(
   partnershipMatrix?: PartnershipMatrix,
 ): Division {
   const positionOverrides = config?.playerPositions ?? {};
-  const snapshots = mapPlayersToBalanceSnapshots(allPlayers, positionOverrides);
+  const snapshots =
+    division.authorized && division.rawSolution
+      ? division.rawSolution.teams.flat()
+      : mapPlayersToBalanceSnapshots(allPlayers, positionOverrides);
   const snapshotById = new Map(snapshots.map((snapshot) => [snapshot.participantId, snapshot]));
   const solution: TeamSolution = {
     teams: division.teams.map((team) =>
@@ -389,7 +423,13 @@ export function recalculateDivisionDiagnostics(
     iterations: division.iterations ?? 0,
     runtimeMillis: division.runtimeMillis ?? 0,
   };
-  const context = displayContext(solution, allPlayers, positionOverrides, calculateDisplayOverall);
+  const context = displayContext(
+    solution,
+    allPlayers,
+    positionOverrides,
+    calculateDisplayOverall,
+    division.authorized,
+  );
   const diagnostics = attachDisplayDiagnostics(candidate, context.overalls, context.forms);
   const explanation = [
     ...diagnostics.warnings,

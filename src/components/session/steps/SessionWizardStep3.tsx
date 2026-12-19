@@ -83,6 +83,7 @@ export function SessionWizardStep3({ screen }: { screen: SessionWizardScreen }) 
                       },
                     ].map((f) => {
                       const isSelected = config.format === f.id;
+                      const hasKnockout = f.id === 'knockout' || f.id === 'groups_knockout';
                       return (
                         <button
                           key={f.id}
@@ -91,7 +92,16 @@ export function SessionWizardStep3({ screen }: { screen: SessionWizardScreen }) 
                             dispatch({
                               kind: 'updateSession',
                               patch: {
-                                config: { ...config, format: f.id as TournamentFormat },
+                                config: isSelected
+                                  ? config
+                                  : {
+                                      ...config,
+                                      format: f.id as TournamentFormat,
+                                      hasFinal: hasKnockout,
+                                      hasThirdPlaceMatch: hasKnockout && config.teamCount >= 4,
+                                      roundRobinPlayoffs: false,
+                                      playoffSetTargets: undefined,
+                                    },
                               },
                             })
                           }
@@ -139,7 +149,8 @@ export function SessionWizardStep3({ screen }: { screen: SessionWizardScreen }) 
                         <input
                           type="checkbox"
                           className="checkbox checkbox-primary checkbox-sm"
-                          checked={config.hasFinal !== false}
+                          disabled={config.teamCount === 2}
+                          checked={config.teamCount === 2 || config.hasFinal !== false}
                           onChange={(e) =>
                             dispatch({
                               kind: 'updateSession',
@@ -162,7 +173,8 @@ export function SessionWizardStep3({ screen }: { screen: SessionWizardScreen }) 
                         <input
                           type="checkbox"
                           className="checkbox checkbox-secondary checkbox-sm"
-                          checked={config.hasThirdPlaceMatch !== false}
+                          disabled={config.teamCount < 4}
+                          checked={config.teamCount >= 4 && config.hasThirdPlaceMatch !== false}
                           onChange={(e) =>
                             dispatch({
                               kind: 'updateSession',
@@ -216,10 +228,12 @@ export function SessionWizardStep3({ screen }: { screen: SessionWizardScreen }) 
                         />
                         <div>
                           <span className="label-text text-xs font-bold uppercase block text-base-content">
-                            Gerar Playoffs (Final / 3º)
+                            Gerar Playoffs {config.teamCount >= 4 ? '(Final / 3º)' : '(Final)'}
                           </span>
                           <span className="text-[9px] text-text-muted uppercase block font-semibold mt-0.5">
-                            Gera partidas adicionais de 1ºx2º e 3ºx4º
+                            {config.teamCount >= 4
+                              ? 'Gera partidas adicionais de 1ºx2º e 3ºx4º'
+                              : 'Gera uma final entre o 1º e o 2º colocados'}
                           </span>
                         </div>
                       </label>

@@ -661,6 +661,7 @@ export interface Division {
   runtimeMillis?: number;
   qualityLabel?: string;
   rawSolution?: TeamSolution;
+  authorized?: boolean;
 }
 
 export interface WhatsAppListTemplate {

@@ -9,16 +9,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Community,
-  Session,
-  Team,
-  Game,
-  PointEvent,
-  GameReport,
-  SessionReport,
-  TournamentConfig,
-} from '../types';
+import { Community, Session, Team, Game, PointEvent, GameReport, SessionReport } from '../types';
 import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../storage/localStorageRepository';
 import { normalizeGames, normalizeSession, normalizeSessions } from '../logic/migrations';
 import { propagateKnockoutResults } from '../logic/tournament';
@@ -452,14 +443,16 @@ export function useSessions() {
 
   useEffect(() => {
     if (!activeSession || activeSession.type !== 'tournament' || !activeSession.config) return;
-    const format = activeSession.config.type === 'tournament' ? activeSession.config.format : null;
-    if (format !== 'knockout' && format !== 'groups_knockout') return;
+    const config = activeSession.config;
+    if (config.type !== 'tournament') return;
+    if (
+      config.format !== 'knockout' &&
+      config.format !== 'groups_knockout' &&
+      !(config.format === 'round_robin' && config.roundRobinPlayoffs)
+    )
+      return;
 
-    const propagated = propagateKnockoutResults(
-      currentGames,
-      activeSession.id,
-      activeSession.config as TournamentConfig,
-    );
+    const propagated = propagateKnockoutResults(currentGames, activeSession.id, config);
     if (JSON.stringify(propagated) !== JSON.stringify(currentGames)) {
       setGames(propagated);
     }

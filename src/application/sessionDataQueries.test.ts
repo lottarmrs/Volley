@@ -72,6 +72,24 @@ test('pelada target em andamento vira active, com times e atletas reconstruidos'
   assert.equal(pelada.authorityModel, 'target');
 });
 
+test('reabrir a pelada respeita o formato escolhido no sorteio e congelado no início', () => {
+  const config = {
+    type: 'tournament',
+    format: 'round_robin',
+    teamCount: 4,
+    roundRobinPlayoffs: true,
+  };
+  const bundle = assembleSessionBundle({
+    rows: linhas({
+      sessions: [sessao({ authority_model: 'target', lifecycle_status: 'IN_PROGRESS' })],
+    }),
+    snapshots: [{ session_id: 'nuvem-s', rules_payload: { type: 'tournament', config } }],
+    communities: comunidades,
+  });
+  assert.equal(bundle.sessions[0].type, 'tournament');
+  assert.deepEqual(bundle.sessions[0].config, config);
+});
+
 test('pelada target sem times fica em rascunho; com times, sorteada', () => {
   const semTimes = assembleSessionBundle({
     rows: linhas({ sessions: [sessao({ authority_model: 'target', lifecycle_status: 'DRAFT' })] }),

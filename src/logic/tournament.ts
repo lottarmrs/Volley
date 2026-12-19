@@ -88,18 +88,19 @@ export function generateTournamentSchedule(
   // Playoffs a partir da classificação do round-robin (1º×2º e 3º×4º).
   if (config?.roundRobinPlayoffs && format === 'round_robin') {
     const maxRound = Math.max(...matches.map((m) => m.round), 0);
-    matches.push({
-      round: maxRound + 1,
-      teamAId: 'rank:3',
-      teamBId: 'rank:4',
-      stage: 'third_place',
-    });
+    if (teamIds.length >= 4)
+      matches.push({
+        round: maxRound + 1,
+        teamAId: 'rank:3',
+        teamBId: 'rank:4',
+        stage: 'third_place',
+      });
     matches.push({ round: maxRound + 1, teamAId: 'rank:1', teamBId: 'rank:2', stage: 'final' });
   }
 
   // Filter based on configuration
   if (config) {
-    if (config.hasFinal === false) {
+    if (config.hasFinal === false && !(format === 'knockout' && teamIds.length === 2)) {
       matches = matches.filter((m) => m.stage !== 'final');
     }
     if (config.hasThirdPlaceMatch === false) {
@@ -164,6 +165,13 @@ export function calculateTournamentStandings(
   );
 
   const finishedGames = games.filter((g) => isResultGame(g));
+  const drawOrder = [
+    ...new Set(
+      [...finishedGames]
+        .sort((a, b) => a.sequenceNumber - b.sequenceNumber || a.id.localeCompare(b.id))
+        .flatMap((g) => [g.teamAId, g.teamBId]),
+    ),
+  ];
 
   finishedGames.forEach((game) => {
     const a = map.get(game.teamAId);
@@ -173,15 +181,7 @@ export function calculateTournamentStandings(
     a.gamesPlayed++;
     b.gamesPlayed++;
 
-    const pointsA =
-      game.sets && game.sets.length > 0
-        ? game.sets.reduce((sum, s) => sum + s.scoreA, 0)
-        : game.scoreA;
-    const pointsB =
-      game.sets && game.sets.length > 0
-        ? game.sets.reduce((sum, s) => sum + s.scoreB, 0)
-        : game.scoreB;
-
+    const { pointsA, pointsB } = matchTotals(game);
     a.pointsFor += pointsA;
     a.pointsAgainst += pointsB;
     b.pointsFor += pointsB;
@@ -208,21 +208,37 @@ export function calculateTournamentStandings(
     winRate: row.gamesPlayed > 0 ? Math.round((row.wins / row.gamesPlayed) * 100) : 0,
   }));
 
-  return rows
-    .sort((a, b) => compareTournamentStandings(a, b, finishedGames))
+  const standings = rows
+    .sort(
+      (a, b) =>
+        compareTournamentStandings(a, b, finishedGames, rows) ||
+        drawOrder.indexOf(a.teamId) - drawOrder.indexOf(b.teamId),
+    )
     .map((standing, index, sorted) => ({
       ...standing,
       position: index + 1,
       tieBreakerReason: getTieBreakerReason(standing, sorted[index - 1], finishedGames, sorted),
     }));
+  return applyFinalResults(finishedGames, standings);
 }
 
-function compareTournamentStandings(a: TournamentStanding, b: TournamentStanding, games: Game[]) {
+function compareTournamentStandings(
+  a: TournamentStanding,
+  b: TournamentStanding,
+  games: Game[],
+  rows: TournamentStanding[],
+) {
   return (
     b.classificationPoints - a.classificationPoints ||
     b.pointDifference - a.pointDifference ||
     // Confronto direto ANTES de vitórias e pontos-pró.
-    compareHeadToHead(a.teamId, b.teamId, games) ||
+    (rows.filter(
+      (row) =>
+        row.classificationPoints === a.classificationPoints &&
+        row.pointDifference === a.pointDifference,
+    ).length === 2
+      ? compareHeadToHead(a.teamId, b.teamId, games)
+      : 0) ||
     b.wins - a.wins ||
     b.pointsFor - a.pointsFor ||
     a.pointsAgainst - b.pointsAgainst
@@ -265,7 +281,7 @@ function getTieBreakerReason(
   if (previous.wins !== current.wins) return 'vitórias';
   if (previous.pointsFor !== current.pointsFor) return 'pontos pro';
   if (previous.pointsAgainst !== current.pointsAgainst) return 'menor número de pontos contra';
-  return tiedGroup.length > 2 ? 'critérios agregados' : 'critério manual';
+  return current.gamesPlayed ? 'ordem de aparição na tabela inicial' : undefined;
 }
 
 export function getTournamentProgress(
@@ -505,29 +521,38 @@ export function calculateTournamentAwards(
   };
 }
 
+export function matchTotals(game: Game) {
+  const sets = game.sets ?? [];
+  const pointsA = sets.length ? sets.reduce((sum, set) => sum + set.scoreA, 0) : (game.scoreA ?? 0);
+  const pointsB = sets.length ? sets.reduce((sum, set) => sum + set.scoreB, 0) : (game.scoreB ?? 0);
+  const scoreA = sets.length > 1 ? sets.filter((set) => set.scoreA > set.scoreB).length : pointsA;
+  const scoreB = sets.length > 1 ? sets.filter((set) => set.scoreB > set.scoreA).length : pointsB;
+  return { pointsA, pointsB, scoreA, scoreB, total: pointsA + pointsB };
+}
+
+function matchSummary(games: Game[], teams: Team[], closest: boolean) {
+  const finished = games
+    .filter((g) => g.status === 'finished')
+    .map((game) => ({ game, ...matchTotals(game) }));
+  if (!finished.length) return 'Nenhum jogo finalizado';
+  const [match] = finished.sort((a, b) => {
+    if (closest) {
+      const diff = Math.abs(a.pointsA - a.pointsB) - Math.abs(b.pointsA - b.pointsB);
+      if (diff) return diff;
+    }
+    return b.total - a.total || a.game.sequenceNumber - b.game.sequenceNumber;
+  });
+  const tA = teams.find((t) => t.id === match.game.teamAId)?.name || 'Time A';
+  const tB = teams.find((t) => t.id === match.game.teamBId)?.name || 'Time B';
+  return `${tA} ${match.scoreA} x ${match.scoreB} ${tB} (${match.total} pts)`;
+}
+
 export function getHighestScoreMatch(games: Game[], teams: Team[]): string {
-  const finished = games.filter((g) => g.status === 'finished');
-  if (finished.length === 0) return 'Nenhum jogo finalizado';
-  const sorted = [...finished].sort((a, b) => b.scoreA + b.scoreB - (a.scoreA + a.scoreB));
-  const match = sorted[0];
-  const tA = teams.find((t) => t.id === match.teamAId)?.name || 'Time A';
-  const tB = teams.find((t) => t.id === match.teamBId)?.name || 'Time B';
-  return `${tA} ${match.scoreA} x ${match.scoreB} ${tB} (${match.scoreA + match.scoreB} pts)`;
+  return matchSummary(games, teams, false);
 }
 
 export function getMostBalancedMatch(games: Game[], teams: Team[]): string {
-  const finished = games.filter((g) => g.status === 'finished');
-  if (finished.length === 0) return 'Nenhum jogo finalizado';
-  const sorted = [...finished].sort((a, b) => {
-    const diffA = Math.abs(a.scoreA - a.scoreB);
-    const diffB = Math.abs(b.scoreA - b.scoreB);
-    if (diffA !== diffB) return diffA - diffB;
-    return b.scoreA + b.scoreB - (a.scoreA + a.scoreB);
-  });
-  const match = sorted[0];
-  const tA = teams.find((t) => t.id === match.teamAId)?.name || 'Time A';
-  const tB = teams.find((t) => t.id === match.teamBId)?.name || 'Time B';
-  return `${tA} ${match.scoreA} x ${match.scoreB} ${tB} (${match.scoreA + match.scoreB} pts)`;
+  return matchSummary(games, teams, true);
 }
 
 export function getLongestWinStreak(games: Game[], teams: Team[]): string {
@@ -925,13 +950,20 @@ export function propagateKnockoutResults(
     });
 
     currentGames = currentGames.map((g) => {
-      if (g.sessionId !== sessionId) return g;
+      if (
+        g.sessionId !== sessionId ||
+        g.status === 'finished' ||
+        g.status === 'walkover' ||
+        g.status === 'cancelled'
+      )
+        return g;
 
       const origA = g.metadata?.originalTeamAId;
       const origB = g.metadata?.originalTeamBId;
       let nextTeamA = g.teamAId;
       let nextTeamB = g.teamBId;
 
+      if (g.status !== 'scheduled' && nextTeamA !== origA && nextTeamB !== origB) return g;
       if (origA) {
         const resolved = resolvePlaceholder(origA, gameBySeq, sessionGames, config, classPoints);
         const expected = resolved || origA;
@@ -990,11 +1022,7 @@ export function getTeamDisplayName(teamId: string, teams: Team[]): string {
   return 'Time';
 }
 
-export function getFinalStandingsKnockout(
-  games: Game[],
-  teams: Team[],
-  standings: TournamentStanding[],
-): TournamentStanding[] {
+function applyFinalResults(games: Game[], standings: TournamentStanding[]): TournamentStanding[] {
   const finalMatch = games.find(
     (g) => g.stage === 'final' && (g.status === 'finished' || g.status === 'walkover'),
   );
@@ -1002,7 +1030,7 @@ export function getFinalStandingsKnockout(
     (g) => g.stage === 'third_place' && (g.status === 'finished' || g.status === 'walkover'),
   );
 
-  if (!finalMatch) return standings;
+  if (!finalMatch?.winnerTeamId) return standings;
 
   const firstId = finalMatch.winnerTeamId;
   const secondId = finalMatch.loserTeamId;
@@ -1022,5 +1050,5 @@ export function getFinalStandingsKnockout(
     return standings.indexOf(a) - standings.indexOf(b);
   });
 
-  return sorted.map((s, idx) => ({ ...s, position: idx + 1 }));
+  return sorted.map((s, idx) => ({ ...s, position: idx + 1, tieBreakerReason: undefined }));
 }

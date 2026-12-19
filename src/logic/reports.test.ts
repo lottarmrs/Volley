@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getHighestScoreMatch } from './tournament';
 import { generateGameReport, generateSessionReport } from './reports';
 import { Game, Player, PointEvent, Session, Team } from '../types';
 
@@ -130,6 +131,25 @@ const tournamentGames = [
   },
 ] as unknown as Game[];
 
+test('o vencedor da final é campeão mesmo com menos vitórias na fase inicial', () => {
+  const session = {
+    ...tournamentSession,
+    config: {
+      type: 'tournament',
+      format: 'round_robin',
+      roundRobinPlayoffs: true,
+      classificationPoints: { win: 3, loss: 0 },
+    },
+  } as Session;
+  const jogos = tournamentGames.map((g, i) => ({
+    ...g,
+    stage: i === 2 ? ('final' as const) : ('group' as const),
+    loserTeamId: i === 2 ? 't1' : 't2',
+  }));
+  const report = generateSessionReport(session, jogos, [], tournamentTeams, noPlayers);
+  assert.equal(report.teamStandings[0].teamId, 't2');
+});
+
 test('relatorio conta os tres jogos, inclusive os decididos por W.O.', () => {
   const r = generateSessionReport(
     tournamentSession,
@@ -179,4 +199,20 @@ test('jogo cancelado nao entra na contagem', () => {
   ] as unknown as Game[];
   const r = generateSessionReport(tournamentSession, comCancelado, [], tournamentTeams, noPlayers);
   assert.equal(r.totalGames, 3);
+});
+
+test('relatório e maior placar contam todos os sets sem repetir o último', () => {
+  const final: Game = {
+    ...tournamentGames[0],
+    stage: 'final',
+    scoreA: 12,
+    scoreB: 0,
+    sets: [
+      { scoreA: 12, scoreB: 0 },
+      { scoreA: 12, scoreB: 0 },
+    ],
+  };
+  const report = generateSessionReport(tournamentSession, [final], [], tournamentTeams, noPlayers);
+  assert.equal(report.totalPoints, 24);
+  assert.match(getHighestScoreMatch([final], tournamentTeams), /2 x 0.*24 pts/);
 });

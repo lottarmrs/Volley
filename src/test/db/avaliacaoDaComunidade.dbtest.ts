@@ -138,6 +138,20 @@ if (!isTestDatabaseConfigured()) {
     await avalia(membro, c.comunidade, ficha);
   });
 
+  test('cada administrador tem um voto por fundamento, revisão substitui e nota isolada é filtrada', async () => {
+    const c = await cena();
+    const ficha = await atleta(c.comunidade, c.dono);
+    const admin = await entra(c.comunidade, 'admin');
+    await avalia(c.dono, c.comunidade, ficha, 6);
+    await avalia(admin, c.comunidade, ficha, 8);
+    assert.equal(await saqueNoPerfil(c.dono, c.comunidade, ficha), 7);
+    await avalia(admin, c.comunidade, ficha, 7);
+    assert.equal(await saqueNoPerfil(c.dono, c.comunidade, ficha), 6.5);
+    await avalia(await entra(c.comunidade, 'admin'), c.comunidade, ficha, 8);
+    await avalia(await entra(c.comunidade, 'admin'), c.comunidade, ficha, 1);
+    assert.equal(await saqueNoPerfil(admin, c.comunidade, ficha), 7);
+  });
+
   test('admin rebaixado a membro deixa de avaliar na mesma hora', async () => {
     const c = await cena();
     const admin = await entra(c.comunidade, 'admin');

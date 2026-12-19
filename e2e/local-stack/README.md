@@ -56,3 +56,15 @@ O teste usa contextos separados, APIs reais e consultas de leitura no Postgres 5
 Para perder uma resposta depois do commit, reduz o transporte do navegador, confirma o
 pedido no SQL e fecha o contexto antes da entrega. Não substitui respostas REST/Auth/RPC.
 As evidências e limites estão em `docs/verification/2026-10-09-convites.md`.
+
+## Torneio dentro da pelada
+
+Com a mesma pilha local, o launcher da porta 3300 e as contas de teste já preparadas, execute
+
+```powershell
+npx playwright test -c e2e/local-stack/playwright.config.ts torneio.spec.ts
+```
+
+Reserve a conta Organizador e os atletas 13 a 36 durante o ensaio. Cada execução cria uma
+comunidade e seis contas locais com MFA. Os dados ficam no Docker para conferência. As capturas
+ficam em `test-results` até a próxima execução. O teste não encerra outras peladas.

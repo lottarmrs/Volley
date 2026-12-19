@@ -98,6 +98,7 @@ export function assembleSessionBundle(input: {
       status: targetStatus(row.lifecycle_status, ownTeams.length > 0),
       teamIds: ownTeams.map((team) => team.id),
       selectedPlayerIds: [...new Set(ownTeams.flatMap((team) => team.playerIds))],
+      type: config?.type ?? session.type,
       config: config ?? session.config,
     };
   });

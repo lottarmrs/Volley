@@ -194,6 +194,37 @@ describe('SessionWizard — caracterizacao antes da quebra', () => {
     expect(intents).toMatchSnapshot();
   });
 
+  it('selecionar mata-mata gera uma final mesmo vindo de pontos corridos', () => {
+    const { intents } = renderPasso({
+      wizardStep: 3,
+      activeSession: pelada({
+        type: 'tournament',
+        selectedPlayerIds: selecionados,
+        config: {
+          type: 'tournament',
+          format: 'round_robin',
+          teamCount: 2,
+          hasFinal: false,
+          hasThirdPlaceMatch: false,
+        } as Session['config'],
+      }),
+    });
+    fireEvent.click(screen.getByRole('button', { name: /^Mata-mata/i }));
+    expect(intents.at(-1)).toMatchObject({
+      patch: { config: { format: 'knockout', hasFinal: true } },
+    });
+  });
+
+  it('avisa quando apenas parte das notas foi estimada', () => {
+    renderPasso({
+      activeSession: pelada({ selectedPlayerIds: selecionados }),
+      wizardStep: 5,
+      bestDivisions: [DIVISAO],
+      authorizedDraw: { estimatedCount: 2, participantCount: 10 },
+    });
+    expect(screen.getByText(/2 de 10 atletas com pelo menos um fundamento estimado/i)).toBeTruthy();
+  });
+
   it('passo 6: tabela do torneio', () => {
     const torneio = pelada({
       type: 'tournament',

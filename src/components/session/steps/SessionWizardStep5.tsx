@@ -9,7 +9,7 @@ import {
   Share2,
   Copy,
 } from 'lucide-react';
-import { isPlayerEstimated } from '../../../logic/balancingCompatibility';
+import { isPlayerEstimated, snapshotRating } from '../../../logic/balancingCompatibility';
 import { buildRosterIntegrityIssues } from '../../../application/sessionLifecycleUseCases';
 import { CandidateSetPublication } from '../CandidateSetPublication';
 import { calculateGeneralOverall } from '../../../logic/calculations';
@@ -54,6 +54,8 @@ export function SessionWizardStep5({ screen }: { screen: SessionWizardScreen }) 
   // Results
   if (bestDivisions.length === 0) return null;
   const currentDiv = bestDivisions[selectedDivisionIndex];
+  const snapshots = currentDiv.authorized ? currentDiv.rawSolution?.teams.flat() : undefined;
+  const ratings = new Map(snapshots?.map((s) => [s.participantId, snapshotRating(s)]));
   const rosterIssues = buildRosterIntegrityIssues(
     currentDiv,
     selectedPlayers.map((p) => p.id),
@@ -212,7 +214,7 @@ export function SessionWizardStep5({ screen }: { screen: SessionWizardScreen }) 
                   {Math.round(team.strengthSnapshot.overall)}
                 </span>
                 <p className="text-[8px] uppercase text-text-muted font-bold tracking-widest mt-1">
-                  RATING GERAL
+                  {snapshots ? 'Rating do sorteio' : 'Rating geral'}
                 </p>
               </div>
             </div>
@@ -327,7 +329,7 @@ export function SessionWizardStep5({ screen }: { screen: SessionWizardScreen }) 
                         );
                       })()}
                       <span className="font-bold font-mono text-sm text-accent/80">
-                        {calculateGeneralOverall(p)}
+                        {ratings.get(p.id) ?? calculateGeneralOverall(p)}
                       </span>
                       <button
                         type="button"
@@ -402,8 +404,9 @@ export function SessionWizardStep5({ screen }: { screen: SessionWizardScreen }) 
             <div role="alert" className="alert alert-warning alert-soft p-2 items-start">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
               <span className="text-[9px] font-bold uppercase leading-relaxed tracking-tighter block text-left">
-                {authorizedDraw.estimatedCount} de {authorizedDraw.participantCount} atletas sem
-                avaliação — sorteio com notas estimadas. Avalie na área Avaliação da comunidade.
+                {authorizedDraw.estimatedCount} de {authorizedDraw.participantCount} atletas com
+                pelo menos um fundamento estimado. Para cada nota ausente, usamos a média desse
+                fundamento entre os confirmados ou 5 se ninguém recebeu nota.
               </span>
             </div>
           )}
@@ -429,8 +432,10 @@ export function SessionWizardStep5({ screen }: { screen: SessionWizardScreen }) 
                 <Shield className="w-4 h-4 text-accent" /> DIAGNÓSTICO DE EQUILÍBRIO
               </h4>
               <p className="text-[9px] text-text-muted/75 uppercase font-bold mt-1 leading-relaxed">
-                A divisão considera força geral, ataque, defesa, levantamento, bloqueio, altura,
-                gênero, forma atual e condição física.
+                A divisão considera fundamentos, altura, posições, gênero e lesões. O rating resume
+                o time e não decide a divisão.
+                {snapshots &&
+                  ' Cada atleta recebe 95% da média dos 11 fundamentos e 5% da nota de altura, em escala de 0 a 100. O time mostra a média dos atletas.'}
               </p>
             </div>
 
@@ -567,12 +572,14 @@ export function SessionWizardStep5({ screen }: { screen: SessionWizardScreen }) 
                       {currentDiv.diagnostics.genderSpread === 1 ? 'atleta' : 'atletas'} de dif.
                     </span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-text-muted">Forma Média:</span>
-                    <span className="text-base-content font-bold">
-                      {currentDiv.diagnostics.formSpread.toFixed(1)} pts
-                    </span>
-                  </div>
+                  {!snapshots && (
+                    <div className="flex justify-between">
+                      <span className="text-text-muted">Forma Média:</span>
+                      <span className="text-base-content font-bold">
+                        {currentDiv.diagnostics.formSpread.toFixed(1)} pts
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-text-muted">Lesionados:</span>
                     <span className="text-base-content font-bold">

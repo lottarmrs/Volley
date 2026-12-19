@@ -556,6 +556,7 @@ export function buildDivisionFallbackBalanceResult(plan: DivisionGenerationPlan 
     type: 'done',
     divisions: adaptBalanceCandidatesToDivisions({
       candidates: outcome.candidates,
+      authorized: plan!.request.request.provenance.kind === 'AUTHORIZED_SNAPSHOT',
       players: plan!.sessionPlayers,
       sessionId: plan!.sessionId,
       config: plan!.updatedConfig,
@@ -688,6 +689,7 @@ export function buildDivisionWorkerMessageResult(
       type: 'done',
       divisions: adaptBalanceCandidatesToDivisions({
         candidates: message.candidates,
+        authorized: plan.request.request.provenance.kind === 'AUTHORIZED_SNAPSHOT',
         players: plan.sessionPlayers,
         sessionId: plan.sessionId,
         config: plan.updatedConfig,

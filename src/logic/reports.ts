@@ -1,7 +1,7 @@
 import { Game, PointEvent, Team, Player, GameReport, SessionReport, Session } from '../types';
 import { generateUUID } from './uuid';
 
-import { calculateTournamentStandings, isResultGame } from './tournament';
+import { calculateTournamentStandings, isResultGame, matchTotals } from './tournament';
 import { calculateMatchRating, calculateSessionRating } from './rating';
 import { isCreditedPoint } from './match';
 
@@ -97,7 +97,7 @@ export function generateGameReport(
       playerNames: teamA.playerIds.map(
         (pid) => players.find((p) => p.id === pid)?.nome || 'Atleta',
       ),
-      score: game.scoreA,
+      score: matchTotals(game).scoreA,
     },
     teamB: {
       id: teamB.id,
@@ -106,7 +106,7 @@ export function generateGameReport(
       playerNames: teamB.playerIds.map(
         (pid) => players.find((p) => p.id === pid)?.nome || 'Atleta',
       ),
-      score: game.scoreB,
+      score: matchTotals(game).scoreB,
     },
     winnerTeamId: winnerTeam.id,
     winnerTeamName: winnerTeam.name,
@@ -234,7 +234,7 @@ export function generateSessionReport(
         session.config?.type === 'free_play' ? session.config.maxConsecutiveGames : undefined,
     },
     totalGames: countedGames.length,
-    totalPoints: countedGames.reduce((sum, g) => sum + (g.scoreA ?? 0) + (g.scoreB ?? 0), 0),
+    totalPoints: countedGames.reduce((sum, g) => sum + matchTotals(g).total, 0),
     gamesByWalkover: countedGames.filter((g) => g.status === 'walkover').length,
     teamStandings,
     playerRanking,

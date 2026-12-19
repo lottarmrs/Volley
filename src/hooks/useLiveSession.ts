@@ -27,7 +27,6 @@ import {
   calculateTournamentStandings,
   createWalkoverResult,
   isResultGame,
-  getFinalStandingsKnockout,
 } from '../logic/tournament';
 import { generateUUID } from '../logic/uuid';
 
@@ -104,22 +103,12 @@ export function useLiveSession(
   const tournamentStandings = useMemo(() => {
     if (activeSession?.type !== 'tournament' || !activeSession?.config) return null;
     const cfg = activeSession.config as any;
-    const baseStandings = calculateTournamentStandings(
+    return calculateTournamentStandings(
       sessionGames,
       activeSession.teamIds,
       cfg.classificationPoints || { win: 3, loss: 0 },
     );
-    if (cfg.format === 'knockout' || cfg.format === 'groups_knockout') {
-      return getFinalStandingsKnockout(sessionGames, sessionTeams, baseStandings);
-    }
-    return baseStandings;
-  }, [
-    sessionGames,
-    activeSession?.type,
-    activeSession?.teamIds,
-    activeSession?.config,
-    sessionTeams,
-  ]);
+  }, [sessionGames, activeSession?.type, activeSession?.teamIds, activeSession?.config]);
 
   // ── Shared helper: consecutive wins on court ──────────────────────────────
   const getConsecutiveWinsForTeam = useCallback(

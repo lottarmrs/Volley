@@ -895,3 +895,154 @@ test('a busca para quando deixa de melhorar, em vez de gastar o orcamento inteir
     );
   }
 });
+
+test('separa os ataques mais fortes (1 por time) mesmo quando empilhar empataria a media', () => {
+  const roster: Player[] = [
+    makePlayer('atq1', { atributos: { ataque: 9.8 } }),
+    makePlayer('atq2', { atributos: { ataque: 9.6 } }),
+    makePlayer('atq3', { atributos: { ataque: 9.4 } }),
+    makePlayer('med1', { atributos: { ataque: 6.5 } }),
+    makePlayer('med2', { atributos: { ataque: 6.5 } }),
+    makePlayer('med3', { atributos: { ataque: 6.5 } }),
+    makePlayer('med4', { atributos: { ataque: 6.5 } }),
+    makePlayer('med5', { atributos: { ataque: 6.5 } }),
+    makePlayer('med6', { atributos: { ataque: 6.5 } }),
+    makePlayer('fr1', { atributos: { ataque: 3.4 } }),
+    makePlayer('fr2', { atributos: { ataque: 3.6 } }),
+    makePlayer('fr3', { atributos: { ataque: 3.8 } }),
+  ];
+
+  const divisions = balanceTeams(roster, 3, 'top-attackers-spread', {
+    ...baseConfig,
+    teamCount: 3,
+    balanceMode: 'balanced',
+    balanceSpeed: 'normal',
+  });
+
+  for (const division of divisions) {
+    const eliteTeams = new Set([
+      teamIndexOf(division, 'atq1'),
+      teamIndexOf(division, 'atq2'),
+      teamIndexOf(division, 'atq3'),
+    ]);
+    assert.equal(eliteTeams.size, 3, 'os 3 ataques mais fortes devem ficar 1 em cada time');
+  }
+});
+
+test('velocidade, resistencia e leitura de jogo entram na funcao objetivo', () => {
+  const mk = (id: string, velocidade: number, resistencia: number, leituraDeJogo: number) => ({
+    participantId: id,
+    attack: 5,
+    defense: 5,
+    serve: 5,
+    reception: 5,
+    setting: 5,
+    block: 5,
+    speed: velocidade,
+    stamina: resistencia,
+    gameVision: leituraDeJogo,
+    consistency: 5,
+    emotionalControl: 5,
+    heightCm: 175,
+    gender: 'M' as const,
+    position: 'ponteiro',
+    secondaryPositions: [],
+    isInjured: false,
+    isEstimated: false,
+  });
+
+  const weights: BalanceWeights = {
+    attack: 1,
+    defense: 1,
+    setting: 1,
+    block: 1,
+    reception: 1,
+    serve: 1,
+    height: 0.5,
+    gender: 0.8,
+    injured: 1,
+    teamSize: 2,
+    roleCoverage: 1,
+    consistency: 0.7,
+    emotionalControl: 0.5,
+    netPresence: 0.9,
+  };
+
+  const unbalanced = {
+    teams: [
+      [mk('a', 9, 9, 9), mk('b', 9, 9, 9)],
+      [mk('c', 3, 3, 3), mk('d', 3, 3, 3)],
+    ],
+  };
+  const balanced = {
+    teams: [
+      [mk('a', 9, 9, 9), mk('c', 3, 3, 3)],
+      [mk('b', 9, 9, 9), mk('d', 3, 3, 3)],
+    ],
+  };
+
+  const scorer = new ObjectiveScorer(weights, 0, 4, 0, 2);
+  assert.ok(
+    scorer.score(balanced, undefined, true) < scorer.score(unbalanced, undefined, true),
+    'solucao equilibrada em velocidade/resistencia/leitura deve ter score menor',
+  );
+});
+
+test('cota de genero e simetrica independente da ordem dos indices dos times', () => {
+  const mk = (id: string, gender: 'M' | 'F') => ({
+    participantId: id,
+    attack: 6,
+    defense: 6,
+    serve: 6,
+    reception: 6,
+    setting: 6,
+    block: 6,
+    speed: 6,
+    stamina: 6,
+    gameVision: 6,
+    consistency: 6,
+    emotionalControl: 6,
+    heightCm: 175,
+    gender,
+    position: 'ponteiro',
+    secondaryPositions: [],
+    isInjured: false,
+    isEstimated: false,
+  });
+
+  const weights: BalanceWeights = {
+    attack: 1,
+    defense: 1,
+    setting: 1,
+    block: 1,
+    reception: 1,
+    serve: 1,
+    height: 0.5,
+    gender: 2.0,
+    injured: 1,
+    teamSize: 2,
+    roleCoverage: 1,
+    consistency: 0.7,
+    emotionalControl: 0.5,
+    netPresence: 0.9,
+  };
+
+  // 4 mulheres em 3 times: [2,1,1] e [1,1,2] devem ter exatamente o mesmo score
+  const frontHeavy = {
+    teams: [
+      [mk('f1', 'F'), mk('f2', 'F'), mk('m1', 'M')],
+      [mk('f3', 'F'), mk('m2', 'M'), mk('m3', 'M')],
+      [mk('f4', 'F'), mk('m4', 'M'), mk('m5', 'M')],
+    ],
+  };
+  const backHeavy = {
+    teams: [
+      [mk('f3', 'F'), mk('m2', 'M'), mk('m3', 'M')],
+      [mk('f4', 'F'), mk('m4', 'M'), mk('m5', 'M')],
+      [mk('f1', 'F'), mk('f2', 'F'), mk('m1', 'M')],
+    ],
+  };
+
+  const scorer = new ObjectiveScorer(weights, 4, 5, 0, 3);
+  assert.equal(scorer.score(frontHeavy, undefined, true), scorer.score(backHeavy, undefined, true));
+});

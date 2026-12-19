@@ -5,6 +5,8 @@ export const PENALTIES = {
   teamSizeDiff: 2000,
   setterSlot: 8000,
   setterMissing: 15000,
+  topAttackerCluster: 200,
+  topAttackerTier2Excess: 15,
   compositionSlot: 8000, // Fase B
   duplicateSolution: 5000,
 } as const;

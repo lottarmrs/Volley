@@ -115,8 +115,99 @@ export const GENDER_WEIGHT_FLOOR = 0.6;
 
 // ─── Player Mapping & Technical Vectors ──────────────────────────────────────
 
+const DEFAULT_HEIGHT_CM = 170;
+
+function toHeightScore(heightCm: number): number {
+  const score = 1 + ((heightCm - 155) / 40) * 9;
+  return Math.max(1, Math.min(10, score));
+}
+
+function athleteSkillMean(a: PlayerBalanceSnapshot): number {
+  return (
+    (a.attack +
+      a.defense +
+      a.serve +
+      a.reception +
+      a.setting +
+      a.block +
+      a.speed +
+      a.stamina +
+      a.gameVision +
+      a.consistency +
+      a.emotionalControl) /
+    11
+  );
+}
+
+function computeHeightFallbacks(athletes: readonly PlayerBalanceSnapshot[]): {
+  M: number;
+  F: number;
+  any: number;
+} {
+  const avgOf = (list: readonly PlayerBalanceSnapshot[]) => {
+    const valid = list.filter((a) => typeof a.heightCm === 'number' && a.heightCm > 0);
+    if (valid.length === 0) return null;
+    return valid.reduce((acc, a) => acc + (a.heightCm as number), 0) / valid.length;
+  };
+  const anyAvg = avgOf(athletes) ?? DEFAULT_HEIGHT_CM;
+  const mAvg = avgOf(athletes.filter((a) => a.gender === 'M')) ?? anyAvg;
+  const fAvg = avgOf(athletes.filter((a) => a.gender === 'F')) ?? anyAvg;
+  return { M: mAvg, F: fAvg, any: anyAvg };
+}
+
+function resolveHeightCm(
+  a: PlayerBalanceSnapshot,
+  fallbacks?: { M: number; F: number; any: number },
+): number {
+  if (typeof a.heightCm === 'number' && a.heightCm > 0) return a.heightCm;
+  if (!fallbacks) return DEFAULT_HEIGHT_CM;
+  if (a.gender === 'M') return fallbacks.M;
+  if (a.gender === 'F') return fallbacks.F;
+  return fallbacks.any;
+}
+
+function computeEliteAttackerTiers(
+  athletes: readonly PlayerBalanceSnapshot[],
+  numTeams: number,
+): { tier1: Set<string>; tier2: Set<string> } {
+  const tier1 = new Set<string>();
+  const tier2 = new Set<string>();
+  if (numTeams < 2 || athletes.length < numTeams * 2) return { tier1, tier2 };
+  const attacks = athletes.map((a) => a.attack);
+  if (Math.max(...attacks) - Math.min(...attacks) < 1.0) return { tier1, tier2 };
+
+  const ranked = [...athletes].sort(
+    (a, b) =>
+      b.attack - a.attack ||
+      netPresence(b) - netPresence(a) ||
+      a.participantId.localeCompare(b.participantId),
+  );
+  for (let i = 0; i < Math.min(numTeams, ranked.length); i++) {
+    tier1.add(ranked[i].participantId);
+  }
+  const tier2Limit = Math.min(numTeams * 2, ranked.length);
+  for (let i = 0; i < tier2Limit; i++) {
+    tier2.add(ranked[i].participantId);
+  }
+  return { tier1, tier2 };
+}
+
+function computeSymmetricGenderDeviation(
+  femaleCounts: number[],
+  totalFemales: number,
+  numTeams: number,
+): number {
+  if (numTeams <= 0 || totalFemales <= 0) return 0;
+  const expectedSorted = calculateGenderDistribution(totalFemales, numTeams).sort((a, b) => a - b);
+  const actualSorted = [...femaleCounts].sort((a, b) => a - b);
+  return actualSorted.reduce(
+    (acc, count, idx) => acc + Math.abs(count - (expectedSorted[idx] ?? 0)),
+    0,
+  );
+}
+
 export function netPresence(a: PlayerBalanceSnapshot): number {
-  const heightFactor = ((a.heightCm || 170) - 160) / 30;
+  const heightFactor = ((a.heightCm || DEFAULT_HEIGHT_CM) - 160) / 30;
   const blockWeight = a.block * 0.45;
   const attackWeight = a.attack * 0.35;
   const positionBonus = a.position === 'central' || a.position === 'oposto' ? 0.75 : 0.0;
@@ -192,6 +283,7 @@ function computeCompositionDeficit(
 export function calculateTeamMetrics(
   teamIndex: number,
   athletes: PlayerBalanceSnapshot[],
+  heightFallbacks?: { M: number; F: number; any: number },
 ): TeamMetrics {
   const size = athletes.length;
   if (size === 0) {
@@ -256,7 +348,7 @@ export function calculateTeamMetrics(
     gameVision: avg((a) => a.gameVision),
     consistency: avg((a) => a.consistency),
     emotionalControl: avg((a) => a.emotionalControl),
-    averageHeight: avg((a) => a.heightCm || 175),
+    averageHeight: avg((a) => resolveHeightCm(a, heightFallbacks)),
     maleCount,
     femaleCount,
     injuredCount,
@@ -279,8 +371,13 @@ function getSolutionFingerprint(solution: TeamSolution): string {
 
 // ─── Objective Scorer ────────────────────────────────────────────────────────
 
+const REFERENCE_TECH_WEIGHT = 3.5;
+
 export class ObjectiveScorer {
   public previousFingerprints: string[] = [];
+  private cachedHeightFallbacks?: { M: number; F: number; any: number };
+  private cachedEliteTiers?: { tier1: Set<string>; tier2: Set<string> };
+  private cachedRosterKey?: string;
 
   constructor(
     public weights: BalanceWeights,
@@ -293,12 +390,28 @@ export class ObjectiveScorer {
     public partnershipMatrix?: PartnershipMatrix,
   ) {}
 
+  private ensureRosterCache(solution: TeamSolution) {
+    const flat = solution.teams.flat();
+    const key = `${flat.length}:${flat[0]?.participantId ?? ''}:${flat[flat.length - 1]?.participantId ?? ''}`;
+    if (this.cachedRosterKey === key && this.cachedHeightFallbacks && this.cachedEliteTiers) {
+      return;
+    }
+    this.cachedHeightFallbacks = computeHeightFallbacks(flat);
+    this.cachedEliteTiers = computeEliteAttackerTiers(flat, this.numTeams);
+    this.cachedRosterKey = key;
+  }
+
   score(
     solution: TeamSolution,
     constraints?: BalanceConstraints,
     ignoreDuplicates = false,
   ): number {
-    const teamsMetrics = solution.teams.map((t, idx) => calculateTeamMetrics(idx, t));
+    this.ensureRosterCache(solution);
+    const heightFallbacks = this.cachedHeightFallbacks!;
+    const { tier1: eliteTier1, tier2: eliteTier2 } = this.cachedEliteTiers!;
+    const teamsMetrics = solution.teams.map((t, idx) =>
+      calculateTeamMetrics(idx, t, heightFallbacks),
+    );
     let penalty = 0;
 
     // 1. Hard Constraints: Forbidden Pairs
@@ -348,11 +461,29 @@ export class ObjectiveScorer {
       penalty += (maxSize - minSize) * PENALTIES.teamSizeDiff;
     }
 
-    // Spreads calculation
+    // Spreads calculation: range + 0.5 * stdDev so middle teams converge too
     const weightedSpread = (values: number[], weight: number) => {
-      if (values.length === 0) return 0;
-      return (Math.max(...values) - Math.min(...values)) * weight;
+      if (values.length <= 1 || weight <= 0) return 0;
+      const range = Math.max(...values) - Math.min(...values);
+      const mean = values.reduce((acc, v) => acc + v, 0) / values.length;
+      const variance = values.reduce((acc, v) => acc + (v - mean) ** 2, 0) / values.length;
+      return (range + 0.5 * Math.sqrt(variance)) * weight;
     };
+
+    const topKAvg = (values: number[], k: number) => {
+      if (values.length === 0) return 0;
+      const sorted = [...values].sort((a, b) => b - a);
+      const slice = sorted.slice(0, Math.min(k, sorted.length));
+      return slice.reduce((acc, v) => acc + v, 0) / slice.length;
+    };
+
+    const speedWeight = this.weights.defense * 0.5;
+    const staminaWeight = this.weights.defense * 0.4;
+    const gameVisionWeight = this.weights.setting * 0.55;
+    const compositeWeight = (this.weights.attack + this.weights.defense) * 0.6;
+    const top1AttackWeight = this.weights.attack * 0.6;
+    const top2AttackWeight = this.weights.attack * 0.5;
+    const effectiveSettingWeight = this.weights.setting * 0.5;
 
     const attackSpread = weightedSpread(
       teamsMetrics.map((m) => m.attack),
@@ -378,8 +509,20 @@ export class ObjectiveScorer {
       teamsMetrics.map((m) => m.serve),
       this.weights.serve,
     );
+    const speedSpread = weightedSpread(
+      teamsMetrics.map((m) => m.speed),
+      speedWeight,
+    );
+    const staminaSpread = weightedSpread(
+      teamsMetrics.map((m) => m.stamina),
+      staminaWeight,
+    );
+    const gameVisionSpread = weightedSpread(
+      teamsMetrics.map((m) => m.gameVision),
+      gameVisionWeight,
+    );
     const heightSpread = weightedSpread(
-      teamsMetrics.map((m) => m.averageHeight),
+      teamsMetrics.map((m) => toHeightScore(m.averageHeight)),
       this.weights.height,
     );
     const consistencySpread = weightedSpread(
@@ -394,15 +537,92 @@ export class ObjectiveScorer {
       teamsMetrics.map((m) => m.netPresence),
       this.weights.netPresence,
     );
+    const compositeSpread = weightedSpread(
+      solution.teams.map((t) =>
+        t.length ? t.reduce((acc, a) => acc + athleteSkillMean(a), 0) / t.length : 0,
+      ),
+      compositeWeight,
+    );
+    const top1AttackSpread = weightedSpread(
+      solution.teams.map((t) =>
+        topKAvg(
+          t.map((a) => a.attack),
+          1,
+        ),
+      ),
+      top1AttackWeight,
+    );
+    const top2AttackSpread = weightedSpread(
+      solution.teams.map((t) =>
+        topKAvg(
+          t.map((a) => a.attack),
+          2,
+        ),
+      ),
+      top2AttackWeight,
+    );
+    const effectiveSettingSpread = weightedSpread(
+      solution.teams.map((t) => {
+        if (t.length === 0) return 0;
+        const sorted = t.map((a) => a.setting).sort((a, b) => b - a);
+        const top1 = sorted[0] ?? 0;
+        const top2 = sorted[1] ?? top1;
+        return (top1 + 0.35 * top2) / 1.35;
+      }),
+      effectiveSettingWeight,
+    );
 
-    // Gender balance penalty
-    const expectedFemalePerTeam = calculateGenderDistribution(this.totalFemales, this.numTeams);
-    let genderBalancePenalty = 0;
-    teamsMetrics.forEach((m, idx) => {
-      const expected = expectedFemalePerTeam[idx] || 0;
-      genderBalancePenalty += Math.abs(m.femaleCount - expected);
-    });
-    genderBalancePenalty *= this.weights.gender * 5.0;
+    const totalTechWeight =
+      this.weights.attack +
+      this.weights.defense +
+      this.weights.setting +
+      this.weights.block +
+      this.weights.reception +
+      this.weights.serve +
+      speedWeight +
+      staminaWeight +
+      gameVisionWeight +
+      this.weights.height +
+      this.weights.consistency +
+      this.weights.emotionalControl +
+      this.weights.netPresence +
+      compositeWeight +
+      top1AttackWeight +
+      top2AttackWeight +
+      effectiveSettingWeight;
+
+    const rawTechScore =
+      attackSpread +
+      defenseSpread +
+      settingSpread +
+      blockSpread +
+      receptionSpread +
+      serveSpread +
+      speedSpread +
+      staminaSpread +
+      gameVisionSpread +
+      heightSpread +
+      consistencySpread +
+      emotionalSpread +
+      netPresenceSpread +
+      compositeSpread +
+      top1AttackSpread +
+      top2AttackSpread +
+      effectiveSettingSpread;
+
+    // Normalize technical score by active weight sum so quality labels stay comparable across modes
+    const normalizedTechScore =
+      totalTechWeight > 0 ? (rawTechScore / totalTechWeight) * REFERENCE_TECH_WEIGHT : 0;
+
+    // Symmetric gender balance penalty (independent of team index ordering)
+    const genderBalancePenalty =
+      computeSymmetricGenderDeviation(
+        teamsMetrics.map((m) => m.femaleCount),
+        this.totalFemales,
+        this.numTeams,
+      ) *
+      this.weights.gender *
+      5.0;
 
     // Injured penalty
     const maxExpectedInjured = Math.ceil(this.totalInjured / this.numTeams);
@@ -487,6 +707,26 @@ export class ObjectiveScorer {
       }
     }
 
+    // Elite attacker stratification: keep the strongest attackers spread across teams
+    if (eliteTier1.size > 0) {
+      for (const team of solution.teams) {
+        const tier1Count = team.filter((a) => eliteTier1.has(a.participantId)).length;
+        if (tier1Count > 1) {
+          penalty += (tier1Count - 1) * PENALTIES.topAttackerCluster;
+        } else if (tier1Count === 0) {
+          penalty += PENALTIES.topAttackerCluster;
+        }
+        if (eliteTier2.size >= this.numTeams * 2) {
+          const tier2Count = team.filter((a) => eliteTier2.has(a.participantId)).length;
+          if (tier2Count > 2) {
+            penalty += (tier2Count - 2) * PENALTIES.topAttackerTier2Excess;
+          } else if (tier2Count < 2) {
+            penalty += (2 - tier2Count) * PENALTIES.topAttackerTier2Excess;
+          }
+        }
+      }
+    }
+
     // Role coverage penalty
     let roleCoveragePenalty = 0;
     teamsMetrics.forEach((m) => {
@@ -537,16 +777,7 @@ export class ObjectiveScorer {
 
     return (
       penalty +
-      attackSpread +
-      defenseSpread +
-      settingSpread +
-      blockSpread +
-      receptionSpread +
-      serveSpread +
-      heightSpread +
-      consistencySpread +
-      emotionalSpread +
-      netPresenceSpread +
+      normalizedTechScore +
       genderBalancePenalty +
       injuredPenalty +
       teamSizePenalty +
@@ -632,6 +863,7 @@ export class InitialTeamBuilder {
     } = byGender(remainingOthers);
 
     const expectedSizes = calculateTeamSizes(athletes.length, this.numTeams);
+    const { tier1: eliteTier1 } = computeEliteAttackerTiers(athletes, this.numTeams);
 
     const placeSetterGreedy = (athlete: PlayerBalanceSnapshot, isPrimary: boolean) => {
       const available = teams
@@ -646,7 +878,15 @@ export class InitialTeamBuilder {
             item.position !== 'levantador' && item.secondaryPositions?.includes('levantador'),
         ).length;
         const setterCount = isPrimary ? primaryCount : primaryCount + secondaryCount;
-        return { index: teamIndex, tuple: [setterCount, team.length, teamIndex] };
+        const genderCount =
+          athlete.gender === 'F' ? team.filter((item) => item.gender === 'F').length : 0;
+        const tier1Count = eliteTier1.has(athlete.participantId)
+          ? team.filter((item) => eliteTier1.has(item.participantId)).length
+          : 0;
+        return {
+          index: teamIndex,
+          tuple: [setterCount, tier1Count, genderCount, team.length, teamIndex],
+        };
       });
       const bestIdx = chooseByTuple(candidates);
       teams[bestIdx].push(athlete);
@@ -658,10 +898,17 @@ export class InitialTeamBuilder {
         .filter(({ team, teamIndex }) => team.length < (expectedSizes[teamIndex] || 0));
       const candidates = (
         available.length ? available : teams.map((team, teamIndex) => ({ team, teamIndex }))
-      ).map(({ team, teamIndex }) => ({
-        index: teamIndex,
-        tuple: [team.length, teamIndex],
-      }));
+      ).map(({ team, teamIndex }) => {
+        const tier1Count = eliteTier1.has(athlete.participantId)
+          ? team.filter((item) => eliteTier1.has(item.participantId)).length
+          : 0;
+        const genderCount =
+          athlete.gender === 'F' ? team.filter((item) => item.gender === 'F').length : 0;
+        return {
+          index: teamIndex,
+          tuple: [tier1Count, genderCount, team.length, teamIndex],
+        };
+      });
       const bestIdx = chooseByTuple(candidates);
       teams[bestIdx].push(athlete);
     };
@@ -676,10 +923,27 @@ export class InitialTeamBuilder {
     remainingSecondarySettersMales.forEach((m) => placeSetterGreedy(m, false));
     remainingSecondarySettersUnspecified.forEach((u) => placeSetterGreedy(u, false));
 
-    // Place others (females then males then genero nao informado)
-    remainingOthersFemales.forEach(placeGreedy);
-    remainingOthersMales.forEach(placeGreedy);
-    remainingOthersUnspecified.forEach(placeGreedy);
+    // Place remaining Tier-1 attackers next so each team starts with an offensive spearhead
+    const remainingEliteOthers = remainingOthers.filter((a) => eliteTier1.has(a.participantId));
+    const remainingNonEliteOthers = remainingOthers.filter((a) => !eliteTier1.has(a.participantId));
+    const {
+      females: eliteFemales,
+      males: eliteMales,
+      unspecified: eliteUnspecified,
+    } = byGender(remainingEliteOthers);
+    eliteFemales.forEach(placeGreedy);
+    eliteMales.forEach(placeGreedy);
+    eliteUnspecified.forEach(placeGreedy);
+
+    // Place remaining players balancing gender and team size
+    const {
+      females: nonEliteFemales,
+      males: nonEliteMales,
+      unspecified: nonEliteUnspecified,
+    } = byGender(remainingNonEliteOthers);
+    nonEliteFemales.forEach(placeGreedy);
+    nonEliteMales.forEach(placeGreedy);
+    nonEliteUnspecified.forEach(placeGreedy);
 
     return { teams };
   }
@@ -718,7 +982,7 @@ interface MutationStrategy {
 const mutationStrategies: MutationStrategy[] = [
   {
     // Swap 1x1: troca um jogador não-travado entre dois times distintos.
-    weight: 0.8,
+    weight: 0.45,
     execute: (teams, constraints, random) => {
       const numTeams = teams.length;
       const t1 = Math.floor(random() * numTeams);
@@ -737,8 +1001,35 @@ const mutationStrategies: MutationStrategy[] = [
     },
   },
   {
+    // Swap preservando papel de levantador e gênero: explora equilíbrio técnico sem disparar multas.
+    weight: 0.35,
+    execute: (teams, constraints, random) => {
+      const numTeams = teams.length;
+      const t1 = Math.floor(random() * numTeams);
+      const t2 = (t1 + Math.floor(random() * (numTeams - 1)) + 1) % numTeams;
+
+      const p1List = getNonLocked(teams[t1], constraints);
+      const p2List = getNonLocked(teams[t2], constraints);
+      if (p1List.length === 0 || p2List.length === 0) return;
+
+      const p1 = p1List[Math.floor(random() * p1List.length)];
+      const isSetter1 = p1.position === 'levantador';
+      const compatible = p2List.filter(
+        (cand) => (cand.position === 'levantador') === isSetter1 && cand.gender === p1.gender,
+      );
+      const fallbackSameRole = compatible.length
+        ? compatible
+        : p2List.filter((cand) => (cand.position === 'levantador') === isSetter1);
+      if (fallbackSameRole.length === 0) return;
+
+      const p2 = fallbackSameRole[Math.floor(random() * fallbackSameRole.length)];
+      teams[t1] = teams[t1].map((a) => (a.participantId === p1.participantId ? p2 : a));
+      teams[t2] = teams[t2].map((a) => (a.participantId === p2.participantId ? p1 : a));
+    },
+  },
+  {
     // Move: realoca um jogador de um time maior para um menor (mantém tamanhos).
-    weight: 0.15,
+    weight: 0.12,
     execute: (teams, constraints, random) => {
       const numTeams = teams.length;
       const teamSizes = teams.map((t) => t.length);
@@ -897,10 +1188,12 @@ function isFeasible(solution: TeamSolution, constraints: BalanceConstraints | un
 // ─── Seeded Random Generator ──────────────────────────────────────────────────
 
 function createSeededRandom(seed: number) {
-  let s = seed;
+  let a = seed | 0;
   return () => {
-    s = (s * 9301 + 49297) % 233280;
-    return s / 233280;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
 
@@ -923,7 +1216,8 @@ function buildBalanceDiagnostics(
   numTeams: number,
   _constraints: BalanceConstraints | undefined,
 ): CanonicalBalanceDiagnostics {
-  const metrics = solution.teams.map((t, idx) => calculateTeamMetrics(idx, t));
+  const heightFallbacks = computeHeightFallbacks(solution.teams.flat());
+  const metrics = solution.teams.map((t, idx) => calculateTeamMetrics(idx, t, heightFallbacks));
   const getSpread = (values: number[]) => {
     if (values.length === 0) return 0;
     return Math.max(...values) - Math.min(...values);
@@ -936,13 +1230,14 @@ function buildBalanceDiagnostics(
   const receptionSpread = getSpread(metrics.map((m) => m.reception));
   const heightSpread = getSpread(metrics.map((m) => m.averageHeight));
 
-  const expectedFemalePerTeam = calculateGenderDistribution(totalFemales, numTeams);
-  let genderBalancePenalty = 0;
-  metrics.forEach((m, idx) => {
-    const expected = expectedFemalePerTeam[idx] || 0;
-    genderBalancePenalty += Math.abs(m.femaleCount - expected);
-  });
-  genderBalancePenalty *= weights.gender * 5.0;
+  const genderBalancePenalty =
+    computeSymmetricGenderDeviation(
+      metrics.map((m) => m.femaleCount),
+      totalFemales,
+      numTeams,
+    ) *
+    weights.gender *
+    5.0;
 
   const maxExpectedInjured = Math.ceil(totalInjured / numTeams);
   let injuredPenalty = 0;
@@ -1068,11 +1363,14 @@ export class SimulatedAnnealingBalancer {
     let bestScore = best ? currentScore : Number.POSITIVE_INFINITY;
 
     // Initial temperature: 25% of initial score, clamped between 1.0 and 50.0
-    let temperature = Math.min(50.0, Math.max(1.0, currentScore * 0.25));
+    const initialTemp = Math.min(50.0, Math.max(1.0, currentScore * 0.25));
+    let temperature = initialTemp;
+    const coolingHorizon = Math.max(200, Math.min(maxIterations, 8000));
+    const coolingRate = Math.pow(0.01 / initialTemp, 1 / coolingHorizon);
 
     let iterations = 0;
     let iterationsWithoutImprovement = 0;
-    const maxNoImprovement = Math.max(2000, Math.min(6000, Math.floor(maxIterations * 0.8)));
+    const maxNoImprovement = Math.max(1500, Math.min(4000, Math.floor(maxIterations * 0.6)));
     // Emite progresso a cada ~2% das iterações (sem onProgress, nada muda).
     const progressEvery = Math.max(1, Math.floor(maxIterations / 50));
 
@@ -1106,8 +1404,8 @@ export class SimulatedAnnealingBalancer {
         iterationsWithoutImprovement++;
       }
 
-      // Cooling rate
-      temperature *= 0.995;
+      // Cooling rate calibrated to explore across the effective horizon
+      temperature = Math.max(1e-6, temperature * coolingRate);
       iterations++;
 
       if (onProgress && best && iterations % progressEvery === 0) {

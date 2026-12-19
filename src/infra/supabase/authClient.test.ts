@@ -2,6 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAuthClient } from './authClient';
 
+test('nome de usuário só instala a sessão autenticada pelo servidor', async () => {
+  let installed: unknown;
+  const tokens = { access_token: 'test-access', refresh_token: 'test-refresh' };
+  const client = createAuthClient(
+    {
+      setSession: async (value: unknown) => {
+        installed = value;
+        return { error: null };
+      },
+    } as never,
+    { origin: 'https://panelinha.test' },
+    undefined,
+    async (username, password, captchaToken) => {
+      assert.deepEqual([username, password, captchaToken], ['teste', 'senha-segura', 'captcha']);
+      return tokens;
+    },
+  );
+  await client.signIn('teste', 'senha-segura', 'captcha');
+  assert.deepEqual(installed, tokens);
+});
+
 function fakeAuth(mfa: Record<string, (value?: unknown) => Promise<unknown>>) {
   return { mfa } as never;
 }

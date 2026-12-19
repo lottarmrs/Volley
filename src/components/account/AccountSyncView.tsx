@@ -163,6 +163,12 @@ export function AccountSyncView({
                 </button>
               )}
               <Link
+                to="/recuperar-senha"
+                className="btn btn-outline btn-xs sm:btn-sm text-[11px] font-bold"
+              >
+                Alterar senha
+              </Link>
+              <Link
                 to="/configurar-mfa"
                 className="btn btn-outline btn-xs sm:btn-sm text-[11px] font-bold"
               >

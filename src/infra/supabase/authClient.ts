@@ -6,6 +6,29 @@ export type { AuthClient, MfaEnrollment };
 
 type AuthSettings = { external?: Record<string, boolean> };
 
+async function signInByUsername(username: string, password: string, captchaToken?: string) {
+  const response = await fetch(`${supabaseUrl}/functions/v1/tournament-login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: supabaseKey ?? '' },
+    body: JSON.stringify({ username, password, captchaToken }),
+    cache: 'no-store',
+    redirect: 'error',
+  });
+  if (response.status === 429) throw new Error('Muitas tentativas. Aguarde um minuto.');
+  if (response.status === 401) throw new Error('Usuário ou senha incorretos.');
+  if (response.status === 400) {
+    const body = (await response.json().catch(() => null)) as { error?: string } | null;
+    if (body?.error === 'captcha_failed') {
+      throw new Error('Confirme que você não é um robô e tente de novo.');
+    }
+    throw new Error('Usuário ou senha incorretos.');
+  }
+  if (!response.ok) throw new Error('Não foi possível entrar agora. Tente novamente.');
+  const { access_token, refresh_token } = await response.json();
+  if (!access_token || !refresh_token) throw new Error('Não foi possível iniciar a sessão.');
+  return { access_token, refresh_token };
+}
+
 async function fetchAuthSettings(): Promise<AuthSettings> {
   const response = await fetch(`${supabaseUrl}/auth/v1/settings`, {
     headers: { apikey: supabaseKey ?? '' },
@@ -18,6 +41,7 @@ export function createAuthClient(
   auth: typeof supabase.auth,
   location: Pick<Location, 'origin'> = window.location,
   loadAuthSettings: () => Promise<AuthSettings> = fetchAuthSettings,
+  usernameLogin = signInByUsername,
 ): AuthClient {
   const fail = (error: { message: string } | null) => {
     if (error) throw error;
@@ -33,6 +57,12 @@ export function createAuthClient(
       return () => data.subscription.unsubscribe();
     },
     async signIn(email, password, captchaToken) {
+      if (!email.includes('@')) {
+        const tokens = await usernameLogin(email.trim().toLowerCase(), password, captchaToken);
+        const { error } = await auth.setSession(tokens);
+        fail(error);
+        return;
+      }
       const { error } = await auth.signInWithPassword({
         email,
         password,

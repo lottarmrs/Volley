@@ -161,6 +161,15 @@ describe('AccountSyncView sync recovery', () => {
     expect(link.getAttribute('href')).toBe('/configurar-mfa');
   });
 
+  it('links to the password change page', () => {
+    renderAccount();
+
+    const link = screen.getByRole('link', {
+      name: /Alterar senha/i,
+    }) as HTMLAnchorElement;
+    expect(link.getAttribute('href')).toBe('/recuperar-senha');
+  });
+
   it('esconde Vincular Google quando o provedor não está ativo', () => {
     renderAccount();
 

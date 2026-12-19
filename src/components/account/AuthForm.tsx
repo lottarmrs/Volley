@@ -146,7 +146,9 @@ export function AuthForm({
     if (field === 'email') {
       const trimmed = value.trim();
       if (!trimmed) {
-        err = 'Informe o seu e-mail.';
+        err = isSignUp ? 'Informe o seu e-mail.' : 'Informe o usuário ou e-mail.';
+      } else if (!isSignUp && !trimmed.includes('@')) {
+        if (!USERNAME_PATTERN.test(trimmed.toLowerCase())) err = 'Confira o nome de usuário.';
       } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
         err = 'Por favor, insira um e-mail válido (ex: nome@dominio.com).';
       }
@@ -233,7 +235,7 @@ export function AuthForm({
         setFieldErrors({});
         setUsernameAvailable(null);
       } else {
-        await onSignIn(email, password, captchaToken);
+        await onSignIn(email.trim().toLowerCase(), password, captchaToken);
       }
     } catch (err: any) {
       console.error(err);
@@ -406,14 +408,16 @@ export function AuthForm({
               className="label text-[11px] font-bold uppercase tracking-wider text-base-content/70 pb-1"
               htmlFor="auth-email"
             >
-              E-mail
+              {isSignUp ? 'E-mail' : 'Usuário ou e-mail'}
             </label>
             <div className="relative">
               <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-base-content/40" />
               <input
                 id="auth-email"
-                type="email"
-                placeholder="exemplo@email.com"
+                type={isSignUp ? 'email' : 'text'}
+                autoCorrect="off"
+                autoCapitalize="none"
+                placeholder={isSignUp ? 'exemplo@email.com' : 'usuario ou exemplo@email.com'}
                 value={email}
                 onChange={(e) => {
                   setEmail(e.target.value);
@@ -423,7 +427,7 @@ export function AuthForm({
                 className={`input input-bordered pl-10 w-full rounded-xl bg-base-100/60 focus:bg-base-100 transition-colors ${
                   fieldErrors.email ? 'input-error' : ''
                 }`}
-                autoComplete="email"
+                autoComplete={isSignUp ? 'email' : 'username'}
                 disabled={loading}
                 autoFocus={!isSignUp}
                 required

@@ -235,6 +235,9 @@ no schema `invitation_preview`, que não deve ser exposto na Data API. Não há 
 a `app_private` ou às tabelas. As funções alteradas usam path vazio; pgcrypto é qualificado
 pelo schema da instalação. O backlog de path legado encolheu de 42 para 33 funções.
 
+`20261219152209_anonymize_invitation_actors.sql` desvincula as referências ao emissor e ao
+consumidor quando uma conta é excluída. A data de consumo continua bloqueando o reuso do token.
+
 Prova com Docker, Auth, Mailpit e tela reais: [relatório de convites](docs/verification/2026-10-09-convites.md).
 Para repetir sem alterar `.env.local`, siga [a stack local](e2e/local-stack/README.md).
 

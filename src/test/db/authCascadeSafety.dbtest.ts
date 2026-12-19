@@ -231,6 +231,51 @@ if (!isTestDatabaseConfigured()) {
     assert.equal(rows[0].matches, false, 'a null actor matches no account');
   });
 
+  test('excluir emissor e destinatário anonimiza o convite sem liberar o token consumido', async () => {
+    await client.query('begin');
+    try {
+      const owner = await newUser('owner-invite@test.local');
+      const issuer = await newUser('issuer-invite@test.local');
+      const recipient = await newUser('recipient-invite@test.local');
+      const community = (
+        await client.query(
+          "insert into public.communities(name,owner_id) values('Grupo Convite',$1) returning id",
+          [owner],
+        )
+      ).rows[0].id;
+      const player = (
+        await client.query(
+          "insert into public.players(name,owner_id) values('Atleta',$1) returning id",
+          [owner],
+        )
+      ).rows[0].id;
+      await client.query(
+        "insert into public.athlete_signup_invitations(player_id,community_id,token_hash,issued_by,expires_at,consumed_by,consumed_at) values ($1,$2,'test-issued',$3,now()+interval '1 day',$4,now())",
+        [player, community, issuer, recipient],
+      );
+      await client.query(
+        "insert into public.athlete_signup_invitations(player_id,community_id,token_hash,issued_by,expires_at,consumed_by,consumed_at) values ($1,$2,'test-both',$3,now()+interval '1 day',$3,now())",
+        [player, community, issuer],
+      );
+      await client.query('alter table public.players disable trigger audit_players');
+      await client.query(
+        'alter table public.players disable trigger trg_guard_player_account_identity_history',
+      );
+      await client.query('alter table public.players disable trigger trg_guard_player_user_id');
+      await client.query('delete from auth.users where id=$1', [issuer]);
+      await client.query('delete from auth.users where id=$1', [recipient]);
+      const { rows } = await client.query(
+        "select issued_by,consumed_by,consumed_at is not null as used from public.athlete_signup_invitations where token_hash in ('test-issued','test-both')",
+      );
+      assert.deepEqual(rows, [
+        { issued_by: null, consumed_by: null, used: true },
+        { issued_by: null, consumed_by: null, used: true },
+      ]);
+    } finally {
+      await client.query('rollback');
+    }
+  });
+
   test('an account delete that touches two dying parents of one row still anonymises it', async () => {
     // session_organizer_assignments references the dying account directly (organizer_user_id,
     // assigned_by_user_id) AND references community_memberships, which is itself destroyed by
@@ -343,6 +388,7 @@ if (!isTestDatabaseConfigured()) {
     assert.deepEqual(
       rows.map((row) => row.child),
       [
+        'athlete_signup_invitations',
         'community_members',
         'modification_logs',
         'players',

@@ -13,10 +13,12 @@
 > cadastro contextual e pedido manual para conta existente. Aprovação mantém ficha/vínculo/elenco
 > e agora também grava a participação target usada pelas policies de leitura; remover, sair,
 > rejeitar ou mudar cargo passa pela mesma ponte autorizada. Escritas genéricas target continuam
-> sem espelho. Quatro migrations: `20261009215748_athlete_signup_invitations`,
+> sem espelho. As primeiras quatro migrations são `20261009215748_athlete_signup_invitations`,
 > `20261009220121_pelada_entry_links`, `20261009224431_invited_member_target_access` e
-> `20261009230440_invitation_security_hardening`. A última mantém as prévias mínimas em
+> `20261009230440_invitation_security_hardening`. A quarta mantém as prévias mínimas em
 > wrappers INVOKER, sem DEFINER público anônimo, com path vazio no código alterado.
+> A quinta, `20261219152209_anonymize_invitation_actors`, permite anonimizar as referências
+> ao emissor e ao destinatário sem reutilizar o convite consumido.
 > Aplicadas somente no Docker local, com leitura de confirmação e zero aprovados elegíveis
 > sem participação target após o backfill. Seis E2E reais passaram: Mailpit em contexto vazio,
 > promoção/pedido/aprovação/inscrição, cadastro pela pelada, corrida, revogação, offline/resposta

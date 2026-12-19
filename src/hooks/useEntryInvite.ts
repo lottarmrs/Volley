@@ -97,7 +97,13 @@ export function useEntryInvite(target: EntryTarget, gateway?: InvitationGateway)
   const state = resolveEntryState({
     preview,
     authReady,
-    loading: query.isPending || (preview?.myStatus === 'active' && authReady && prepared !== scope),
+    loading:
+      query.isPending ||
+      (preview?.myStatus === 'active' &&
+        preview.unavailableReason !== 'blocked' &&
+        authReady &&
+        !!userId &&
+        prepared !== scope),
     readError: query.error?.message,
     requestError: failure?.scope === scope ? failure.message : null,
   });

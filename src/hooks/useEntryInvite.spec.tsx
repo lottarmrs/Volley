@@ -127,3 +127,16 @@ it('sem conexão não envia nem fila pedido', async () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   }
 });
+
+it('membro ativo com atleta bloqueado vê a recusa sem ficar carregando', async () => {
+  const g = gateway();
+  vi.mocked(g.previewEntry).mockResolvedValue({
+    ...preview,
+    myStatus: 'active',
+    canRequest: false,
+    unavailableReason: 'blocked',
+  });
+  const { result } = open(g);
+  await waitFor(() => expect(result.current.state.kind).toBe('blocked'));
+  expect(g.requestEntry).not.toHaveBeenCalled();
+});

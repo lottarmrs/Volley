@@ -7,4 +7,7 @@ export const queryKeys = {
   conviteAtleta: (token: string, userId: string | null) =>
     ['convite-atleta', token, userId] as const,
   entrada: (targetKey: string, userId: string | null) => ['entrada', targetKey, userId] as const,
+  numerosDaCarta: (communityCloudId: string) =>
+    ['comunidade', communityCloudId, 'numeros-da-carta'] as const,
+  noite: (userId: string) => ['noite', userId] as const,
 };

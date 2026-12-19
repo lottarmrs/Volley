@@ -17,9 +17,8 @@
 > perdida e MFA com retorno completo. Relatório e comandos em
 > `docs/verification/2026-10-09-convites.md` e `e2e/local-stack/README.md`.
 > Publicação ainda pendente; menu nativo em celular físico ainda não observado.
-> Gate do app verde (1261 unitários, 647 UI, build). Tarefa 9 e revisão final ainda abertas:
-> um teste legado exige consumo de claim_code, contrário à spec aprovada; aguarda decisão
-> explícita antes de mudar esse caso e repetir a suíte completa do banco.
+> O teste de promoção sem sessão agora usa convite pessoal. O caso de rejeição do código
+> antigo continua em `athleteSignupInvites.dbtest.ts`.
 
 > **2026-09-30 — projeto tempo real, parte 2 (peladas e histórico online).** Branch
 > `exec/peladas-online` (worktree `C:\Volley-peladas`), **publicada em 2026-10-01** com as migrations

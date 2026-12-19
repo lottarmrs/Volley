@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Client, Pool, QueryResultRow } from 'pg';
 import {
   asIdentity,
+  asIdentityCommitting,
   connect,
   createPool,
   isTestDatabaseConfigured,
@@ -169,40 +170,30 @@ if (!isTestDatabaseConfigured()) {
     }
   });
 
-  // O nome diz mais do que o teste prova: a ultima definicao de handle_new_user
-  // (20260723230000) nao chama recalculate_player_career, entao o que este caso exercita e
-  // o fluxo de claim continuar intacto apos o revoke. A conclusao do achado nao depende
-  // disso -- as tres RPCs nao tem chamador algum fora de funcoes ja security definer.
-  test('A1-A3: o claim de jogador no cadastro segue funcionando apos o revoke', async () => {
-    // A guarda que o laudo sugeriu no corpo de recalculate_player_career quebraria ISTO:
-    // handle_new_user() roda no trigger de signup, onde ainda nao ha sessao e auth.uid() e
-    // NULL. Por isso a correcao foi revogar o grant, e este teste e o que prova que a
-    // escolha esta certa -- a chamada interna resolve com os privilegios da dona.
-    const legacyOwner = await newUser('sec-a1-claim-owner@example.com');
-    const playerId = await newPlayer(legacyOwner, 'Historico');
-    // O codigo nasce por trigger junto do jogador; forjar um segundo viola a PK.
-    const { rows: codes } = await client.query<{ code: string }>(
-      'select code from public.player_claim_codes where player_id = $1',
-      [playerId],
-    );
-    assert.equal(codes.length, 1, 'o jogador nasce com um claim code gerado por trigger');
-
+  test('A1-A3: cadastro por convite promove a mesma ficha sem sessão após o revoke', async () => {
+    const owner = await newUser('sec-a1-claim-owner@example.com');
+    const community = await legacyCommunity(owner, 'A1 convite');
+    const player = await newPlayer(owner, 'Historico');
     await client.query(
-      `insert into auth.users (email, raw_user_meta_data)
-       values ($1, jsonb_build_object('name', 'Novo', 'claim_code', $2::text))`,
-      ['sec-a1-claimer@example.com', codes[0].code],
+      'insert into public.community_players (community_id,player_id,owner_id) values ($1,$2,$3)',
+      [community, player, owner],
     );
-
-    const { rows } = await client.query<{ user_id: string | null; has_history: boolean }>(
-      'select user_id, has_account_identity_history as has_history from public.players where id = $1',
-      [playerId],
+    const invite = await asIdentityCommitting(client, owner, () =>
+      client.query("select public.issue_athlete_signup_invite($1,$2)->>'token' token", [
+        community,
+        player,
+      ]),
     );
-    assert.ok(rows[0].user_id, 'o claim vinculou o jogador a conta recem-criada');
-    assert.equal(
-      rows[0].has_history,
-      true,
-      'o jogador reivindicado carrega historico de identidade',
+    assert.equal((await client.query('select auth.uid() id')).rows[0].id, null);
+    const signup = await client.query(
+      "insert into auth.users (email,raw_user_meta_data) values ($1,jsonb_build_object('athlete_invite_token',$2::text)) returning id",
+      ['sec-a1-claimer@example.com', invite.rows[0].token],
     );
+    const { rows } = await client.query(
+      'select id,has_account_identity_history from public.players where user_id=$1',
+      [signup.rows[0].id],
+    );
+    assert.deepEqual(rows, [{ id: player, has_account_identity_history: true }]);
   });
 
   // ── A4 — reset_product_data ──────────────────────────────────────────────

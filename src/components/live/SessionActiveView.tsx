@@ -487,6 +487,9 @@ export const SessionActiveView = ({
 
   const teamA = sessionTeams.find((t) => t.id === currentGame.teamAId);
   const teamB = sessionTeams.find((t) => t.id === currentGame.teamBId);
+  const activeMaxPoints = currentGame?.metadata?.maxPoints ?? activeSession.config?.maxPoints ?? 15;
+  const activeTieBreakMethod =
+    currentGame?.metadata?.tieBreakMethod ?? activeSession.config?.tieBreakMethod;
 
   if (!teamA || !teamB) {
     return (
@@ -531,8 +534,8 @@ export const SessionActiveView = ({
             </span>
             <span className="hidden sm:inline text-[9px] text-text-muted opacity-50">•</span>
             <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-widest text-accent">
-              Até {activeSession.config?.maxPoints} pts ·{' '}
-              {activeSession.config?.tieBreakMethod === 'direct_3' ? '3 Direto' : 'Vai a 2'}
+              Até {activeMaxPoints} pts ·{' '}
+              {activeTieBreakMethod === 'direct_3' ? '3 Direto' : 'Vai a 2'}
             </span>
           </div>
         </div>
@@ -582,8 +585,8 @@ export const SessionActiveView = ({
           {currentGame.status === 'finished' ? 'FINALIZADO' : 'EM ANDAMENTO'}
         </span>
         {currentGame.status === 'active' &&
-          (currentGame.scoreA >= activeSession.config!.maxPoints - 1 ||
-            currentGame.scoreB >= activeSession.config!.maxPoints - 1) && (
+          (currentGame.scoreA >= activeMaxPoints - 1 ||
+            currentGame.scoreB >= activeMaxPoints - 1) && (
             <motion.span
               initial={{ scale: 0.9, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}

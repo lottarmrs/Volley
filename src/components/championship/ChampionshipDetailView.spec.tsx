@@ -179,7 +179,7 @@ vi.mock('../../app/shellContext', () => ({
     },
     materializeChampionshipRound: spies.materializeChampionshipRound,
     openChampionshipRoundSession: spies.openChampionshipRoundSession,
-    deleteChampionshipAggregate: vi.fn(),
+    deleteChampionshipAggregate: spies.deleteChampionshipOnline,
   }),
 }));
 

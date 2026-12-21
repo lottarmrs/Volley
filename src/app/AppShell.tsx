@@ -509,20 +509,29 @@ export function AppShell() {
     return appOk(undefined);
   };
 
-  const clearChampionshipTeamBridges = (championshipIds: Set<string>) => {
-    const teamIds = new Set<string>(
+  const collectChampionshipTeamIds = (championshipIds: Set<string>) =>
+    new Set<string>(
       championships.rawChampionshipTeams
         .filter((team) => championshipIds.has(team.championshipId))
         .map((team) => team.id),
     );
+
+  const detachTeamBridges = (teamIds: Set<string>) => {
     if (teamIds.size === 0) return;
     const now = new Date().toISOString();
     sess.setTeams((current) => detachChampionshipTeamBridges(current, teamIds, now));
   };
 
-  const deleteChampionshipAggregate = (championshipId: string) => {
-    clearChampionshipTeamBridges(new Set<string>([championshipId]));
-    championships.deleteChampionship(championshipId);
+  const clearChampionshipTeamBridges = (championshipIds: Set<string>) => {
+    detachTeamBridges(collectChampionshipTeamIds(championshipIds));
+  };
+
+  const deleteChampionshipAggregate = async (championshipId: string): Promise<AppResult<void>> => {
+    const teamIds = collectChampionshipTeamIds(new Set<string>([championshipId]));
+    const result = await championships.deleteChampionshipOnline(championshipId);
+    if (!result.ok) return result;
+    detachTeamBridges(teamIds);
+    return result;
   };
 
   const deleteChampionshipsForCommunity = (communityId: string) => {

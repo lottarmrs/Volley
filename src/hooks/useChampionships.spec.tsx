@@ -749,4 +749,45 @@ describe('useChampionships (online mode)', () => {
       }
     });
   });
+
+  it('refuses setTeamCourtPositions when any player lacks a cloudId without calling the write gateway', async () => {
+    const playersWithUnsynced = [
+      { id: 'p1-app', cloudId: 'p1-cloud' } as Player,
+      { id: 'p2-app' } as Player,
+    ];
+    const { client, wrapper } = makeWrapper();
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(
+      () =>
+        useChampionships({
+          online: true,
+          userId: 'u1',
+          communities: onlineCommunities,
+          players: playersWithUnsynced,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    invalidateSpy.mockClear();
+
+    await act(async () => {
+      const res = await result.current.setTeamCourtPositions('team-app-a', {
+        'p1-app': 1,
+        'p2-app': 'reserva',
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.kind).toBe('product');
+        if (res.error.kind === 'product') {
+          expect(res.error.code).toBe('cloud_unavailable');
+          expect(res.error.message).toBe(
+            'Nem todos os atletas do time estão sincronizados na nuvem. Atualize a página e tente novamente.',
+          );
+        }
+      }
+    });
+
+    expect(setTeamCourtPositionsOnline).not.toHaveBeenCalled();
+    expect(invalidateSpy).not.toHaveBeenCalled();
+  });
 });

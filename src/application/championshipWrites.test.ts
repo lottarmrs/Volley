@@ -448,7 +448,7 @@ test('42501 permission errors and network failures propagate via toOnlineError',
   }
 });
 
-test('createChampionshipOnline stops immediately when upsertTeam throws and never calls upsertRound', async () => {
+test('createChampionshipOnline rolls back via softDeleteChampionship when upsertTeam throws and never calls upsertRound', async () => {
   const fake = createFakeGateway({
     async upsertTeam() {
       throw { code: '42501', message: 'cannot create team' };
@@ -470,5 +470,36 @@ test('createChampionshipOnline stops immediately when upsertTeam throws and neve
     assert.equal(result.error.kind, 'authorization');
     assert.equal(result.error.message, 'cannot create team');
   }
-  assert.deepEqual(fake.calls, ['upsertChampionship']);
+  assert.deepEqual(fake.calls, ['upsertChampionship', 'softDeleteChampionship:cloud-champ-99']);
+});
+
+test('createChampionshipOnline rolls back via softDeleteChampionship when upsertRound throws and never masks original error if cleanup fails', async () => {
+  const calls: string[] = [];
+  const fake = createFakeGateway({
+    async upsertRound() {
+      calls.push('upsertRound:throw');
+      throw { code: '42501', message: 'cannot create round' };
+    },
+    async softDeleteChampionship(id) {
+      calls.push(`softDeleteChampionship:${id}`);
+      throw new Error('cleanup failed');
+    },
+  });
+
+  const result = await createChampionshipOnline(
+    {
+      ownerId: 'owner-1',
+      championshipInput: validChampionshipInput,
+      communities,
+      players,
+    },
+    { gateway: fake.gateway, isOnline: () => true },
+  );
+
+  assert.equal(result.ok, false);
+  if (!result.ok) {
+    assert.equal(result.error.kind, 'authorization');
+    assert.equal(result.error.message, 'cannot create round');
+  }
+  assert.deepEqual(calls, ['upsertRound:throw', 'softDeleteChampionship:cloud-champ-99']);
 });

@@ -501,17 +501,23 @@ export function useChampionships(options: UseChampionshipsOptions = {}) {
       }
       const playerCloudIdMap = new Map<string, string>();
       for (const player of players) {
-        if (player.cloudId) {
-          playerCloudIdMap.set(norm(player.id), player.cloudId);
-          playerCloudIdMap.set(norm(player.cloudId), player.cloudId);
+        const cloudId = player.cloudId?.trim();
+        if (cloudId) {
+          playerCloudIdMap.set(norm(player.id), cloudId);
+          playerCloudIdMap.set(norm(cloudId), cloudId);
         }
       }
-      const cloudCourtPositions = Object.fromEntries(
-        Object.entries(courtPositions).map(([playerId, slot]) => [
-          playerCloudIdMap.get(norm(playerId)) ?? playerId,
-          slot,
-        ]),
-      );
+      const cloudCourtPositions: NonNullable<ChampionshipTeam['courtPositions']> = {};
+      for (const [playerId, slot] of Object.entries(courtPositions)) {
+        const cloudId = playerCloudIdMap.get(norm(playerId));
+        if (!cloudId) {
+          return productError(
+            'cloud_unavailable',
+            'Nem todos os atletas do time estão sincronizados na nuvem. Atualize a página e tente novamente.',
+          );
+        }
+        cloudCourtPositions[cloudId] = slot;
+      }
       const result = await writeSetTeamCourtPositionsOnline(team.cloudId, cloudCourtPositions);
       if (!result.ok) return result;
       await invalidate();

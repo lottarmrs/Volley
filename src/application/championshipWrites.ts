@@ -170,6 +170,7 @@ export async function createChampionshipOnline(
 
   const gateway = deps?.gateway ?? championshipCloudService;
   const now = new Date().toISOString();
+  let championshipCloudId: string | null = null;
 
   try {
     const championshipDraft: Championship = {
@@ -184,7 +185,7 @@ export async function createChampionshipOnline(
     };
 
     const savedChampionship = await gateway.upsertChampionship(championshipDraft, input.ownerId);
-    const championshipCloudId = savedChampionship.cloudId || savedChampionship.id;
+    championshipCloudId = savedChampionship.cloudId || savedChampionship.id;
 
     const teamCloudIdByLocalId = new Map<string, string>();
     const teamAppIdByLocalId = new Map<string, string>();
@@ -264,6 +265,9 @@ export async function createChampionshipOnline(
       rounds: savedRounds,
     });
   } catch (error) {
+    if (championshipCloudId) {
+      await gateway.softDeleteChampionship(championshipCloudId).catch(() => {});
+    }
     return { ok: false, error: toOnlineError(error) };
   }
 }

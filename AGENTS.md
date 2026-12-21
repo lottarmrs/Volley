@@ -102,8 +102,10 @@ optimistic and roll back on refusal; offline means the write does not happen
 (`src/application/onlineErrors.ts`). `useCommunityRealtime` subscribes to the open community and
 only invalidates queries — the payload never reaches the UI (ADR-RT-001). Without an account the
 same hooks keep using `localStorage`. `syncService` no longer uploads or downloads these entities;
-it receives them from the cache to translate ids. Leagues, presence and WhatsApp still go through
-sync until parts 4–5.
+it receives them from the cache to translate ids. Part 4 (2026-12-21) put Ligas
+(`['ligas', userId]`, `src/application/championshipDataQueries.ts`,
+`src/application/championshipWrites.ts`, `src/hooks/useChampionshipRealtime.ts`,
+`championship_requests`) online as well, leaving only presence and WhatsApp on legacy sync.
 
 Part 2 (2026-09-30) put sessions ("peladas"), teams, games, points and reports online the same
 way: one query `['peladas', userId]` holding a `SessionBundle` (`src/application/sessionDataQueries.ts`),

@@ -38,6 +38,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
     auth,
     materializeChampionshipRound,
     openChampionshipRoundSession,
+    deleteChampionshipAggregate,
   } = useShell();
 
   const [activeTab, setActiveTab] = useState<
@@ -173,7 +174,9 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
       return;
     }
     setErroExclusao(null);
-    const result = await championships.deleteChampionshipOnline(championship.id);
+    const result = deleteChampionshipAggregate
+      ? await deleteChampionshipAggregate(championship.id)
+      : await championships.deleteChampionshipOnline(championship.id);
     if (!result.ok) {
       setErroExclusao(result.error.message);
       return;

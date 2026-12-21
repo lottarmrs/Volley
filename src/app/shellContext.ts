@@ -40,7 +40,7 @@ export interface ShellApi {
   ) => void;
   materializeChampionshipRound: (roundId: string) => Promise<AppResult<{ sessionId: string }>>;
   openChampionshipRoundSession: (roundId: string) => AppResult<void>;
-  deleteChampionshipAggregate: (championshipId: string) => void;
+  deleteChampionshipAggregate: (championshipId: string) => Promise<AppResult<void>>;
   deleteCommunityAggregate: (communityId: string) => void;
   applyGuestPlayer: (player: Player, editDetails: boolean, communityId: string) => void;
   reactivateGuestPlayerForSession: (

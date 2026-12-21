@@ -170,7 +170,7 @@ export function AccountSyncView({
                 <p className="text-[10px] font-black uppercase tracking-widest opacity-70">
                   Status da Nuvem
                 </p>
-                <p className="text-sm font-black uppercase tracking-tight">Nuvem em Tempo Real</p>
+                <p className="text-sm font-black uppercase tracking-tight">{cloudHealth.title}</p>
                 <p className="text-xs font-medium opacity-90">{cloudHealth.detail}</p>
                 {model.lastRefreshedAt && (
                   <p className="text-[11px] font-mono opacity-80 flex items-center gap-1.5 pt-1">

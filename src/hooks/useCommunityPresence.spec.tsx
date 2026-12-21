@@ -497,4 +497,71 @@ describe('useCommunityPresence (online mode)', () => {
       await secondPromise;
     });
   });
+
+  it('reverts cleanly to confirmed baseline when two rapid taps both fail (offline double-tap)', async () => {
+    const onError = vi.fn();
+    let resolveFirst!: (val: ReturnType<typeof productError>) => void;
+    let resolveSecond!: (val: ReturnType<typeof productError>) => void;
+    const firstPromise = new Promise<ReturnType<typeof productError>>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<ReturnType<typeof productError>>((resolve) => {
+      resolveSecond = resolve;
+    });
+    vi.mocked(savePresenceOnline)
+      .mockReturnValueOnce(firstPromise)
+      .mockReturnValueOnce(secondPromise);
+
+    const { client, wrapper } = makeWrapper();
+    const { result } = renderHook(
+      () =>
+        useCommunityPresence({
+          online: true,
+          userId: 'u1',
+          communities: onlineCommunities,
+          onError,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(fetchMyPresence).mockRejectedValue(new Error('offline'));
+
+    act(() => {
+      result.current.setPresenceStatus('comm-app-1', 'p2', 'present');
+      result.current.setPresenceStatus('comm-app-1', 'p3', 'maybe');
+    });
+
+    await waitFor(() => {
+      expect(result.current.getPresence('comm-app-1')?.items).toEqual([
+        { playerId: 'p1', status: 'present' },
+        { playerId: 'p2', status: 'present' },
+        { playerId: 'p3', status: 'maybe' },
+      ]);
+    });
+
+    await act(async () => {
+      resolveFirst(productError('cloud_unavailable', 'Sem conexão no toque 1.'));
+      await firstPromise;
+    });
+
+    await act(async () => {
+      resolveSecond(productError('cloud_unavailable', 'Sem conexão no toque 2.'));
+      await secondPromise;
+    });
+
+    expect(onError).toHaveBeenCalledTimes(2);
+    expect(onError).toHaveBeenNthCalledWith(1, 'Sem conexão no toque 1.');
+    expect(onError).toHaveBeenNthCalledWith(2, 'Sem conexão no toque 2.');
+
+    expect(
+      client
+        .getQueryData<CommunityPresence[]>(queryKeys.presenca('u1'))
+        ?.find((item) => item.date === todayDate())?.items,
+    ).toEqual([{ playerId: 'p1', status: 'present' }]);
+    await waitFor(() => {
+      expect(result.current.getPresence('comm-app-1')?.items).toEqual([
+        { playerId: 'p1', status: 'present' },
+      ]);
+    });
+  });
 });

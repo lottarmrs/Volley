@@ -108,9 +108,8 @@ same hooks keep using `localStorage`. Part 4 (2026-12-21) put Ligas
 (`['presenca', userId]`, `src/application/presenceDataQueries.ts`,
 `src/application/presenceWrites.ts`) and WhatsApp templates/drafts (`['whatsapp', userId]`,
 `src/application/whatsappDataQueries.ts`, `src/application/whatsappWrites.ts`) to TanStack Query
-
-- `useCommunityRealtime`, and retired `syncService.ts` and `useCloudSync.ts` completely
-  (`AF-FREEZE-001` baseline = `{}`).
+and `useCommunityRealtime`, and retired `syncService.ts` and `useCloudSync.ts` completely
+(`AF-FREEZE-001` baseline = `{}`).
 
 Part 2 (2026-09-30) put sessions ("peladas"), teams, games, points and reports online the same
 way: one query `['peladas', userId]` holding a `SessionBundle` (`src/application/sessionDataQueries.ts`),

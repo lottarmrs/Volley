@@ -50,6 +50,9 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
   const onErrorRef = useRef(onError);
   const mutationVersionRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(userId);
+  const inFlightCountRef = useRef(0);
+  const confirmedBaselineRef = useRef<CommunityPresence[] | undefined>(undefined);
+  const hadSuccessInWaveRef = useRef(false);
   useEffect(() => {
     communitiesRef.current = communities;
   }, [communities]);
@@ -59,6 +62,9 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
   useEffect(() => {
     activeUserIdRef.current = userId;
     mutationVersionRef.current += 1;
+    inFlightCountRef.current = 0;
+    confirmedBaselineRef.current = undefined;
+    hadSuccessInWaveRef.current = false;
   }, [userId]);
 
   const [localRecords, setLocalRecords] = useState<CommunityPresence[]>(() =>
@@ -117,10 +123,13 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
       if (nextRecords === current) return;
       const nextRecord = selectLocalPresence(nextRecords, communityId, date);
       if (!nextRecord) return;
-      const previousRecords = queryClient.getQueryData<CommunityPresence[]>(
-        queryKeys.presenca(userId),
-      );
-      const version = ++mutationVersionRef.current;
+      const waveVersion = mutationVersionRef.current;
+      if (inFlightCountRef.current === 0) {
+        confirmedBaselineRef.current =
+          queryClient.getQueryData<CommunityPresence[]>(queryKeys.presenca(userId)) ?? [];
+        hadSuccessInWaveRef.current = false;
+      }
+      inFlightCountRef.current += 1;
       presenceRecordsRef.current = nextRecords;
       queryClient.setQueryData(queryKeys.presenca(userId), nextRecords);
       void savePresenceOnline({
@@ -128,28 +137,31 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
         record: normalizeRecordCloudId(nextRecord, existing),
         communities: communitiesRef.current,
       }).then((result) => {
-        const sameUser = activeUserIdRef.current === userId;
+        const sameUser =
+          activeUserIdRef.current === userId && mutationVersionRef.current === waveVersion;
+        if (!sameUser) return;
+        inFlightCountRef.current = Math.max(0, inFlightCountRef.current - 1);
         if (result.ok) {
-          if (sameUser) {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
-          }
+          hadSuccessInWaveRef.current = true;
+          void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
           return;
         }
-        if (!sameUser) return;
-        if (mutationVersionRef.current === version) {
-          if (previousRecords !== undefined) {
-            queryClient.setQueryData(queryKeys.presenca(userId), previousRecords);
-            presenceRecordsRef.current = assemblePresenceRecords({
-              records: previousRecords,
-              communities: communitiesRef.current,
-            });
-          } else {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
-          }
+        onErrorRef.current?.(result.error.message);
+        if (
+          inFlightCountRef.current === 0 &&
+          !hadSuccessInWaveRef.current &&
+          confirmedBaselineRef.current !== undefined
+        ) {
+          const baseline = confirmedBaselineRef.current;
+          confirmedBaselineRef.current = undefined;
+          queryClient.setQueryData(queryKeys.presenca(userId), baseline);
+          presenceRecordsRef.current = assemblePresenceRecords({
+            records: baseline,
+            communities: communitiesRef.current,
+          });
         } else {
           void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
         }
-        onErrorRef.current?.(result.error.message);
       });
     },
     [isOnline, queryClient, userId],

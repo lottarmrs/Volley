@@ -44,7 +44,7 @@ describe('AccountSyncView online status', () => {
   it('shows offline warning status when offline', () => {
     renderAccount({ isOnline: false });
 
-    expect(screen.getByText('Nuvem em Tempo Real')).toBeTruthy();
+    expect(screen.getByText('Sem conexão')).toBeTruthy();
     expect(screen.getByText('Sem conexão · alterações exigem internet')).toBeTruthy();
   });
 

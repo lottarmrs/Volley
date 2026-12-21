@@ -1,5 +1,4 @@
-import type { Player, UserProfile } from '@shared/types';
-import type { RecoverableSyncActions, SyncIssueSummary } from '@logic/syncIssueLedger';
+import type { UserProfile } from '@shared/types';
 import type { SyncConflictItem } from '../../../components/account/SyncConflictSection';
 
 export interface AccountSyncViewModel {
@@ -7,11 +6,9 @@ export interface AccountSyncViewModel {
   profile: UserProfile | null;
   loading: boolean;
   isSupabaseConfigured: boolean;
-  lastSyncedAt: string | null;
-  syncLoading: boolean;
-  players: Player[];
-  recoverableSyncActions?: RecoverableSyncActions;
-  syncIssueSummary?: SyncIssueSummary;
+  isOnline: boolean;
+  lastRefreshedAt: string | null;
+  refreshing: boolean;
   syncConflicts?: SyncConflictItem[];
   googleEnabled?: boolean;
 }

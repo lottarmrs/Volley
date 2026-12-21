@@ -1,4 +1,5 @@
-import { Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router';
 import {
@@ -42,7 +43,6 @@ import { useCommunityRules } from '../hooks/useCommunityRules';
 import { useWhatsAppListTemplates } from '../hooks/useWhatsAppListTemplates';
 import { useChampionships } from '../hooks/useChampionships';
 import { useAuth } from '../hooks/useAuth';
-import { useCloudSync } from '../hooks/useCloudSync';
 import { useToast } from '../ui/common/useToast';
 
 import { loadSessionDraft, clearSessionDraft, saveSessionDraft } from '../logic/sessionDraft';
@@ -56,20 +56,18 @@ import {
 } from '../types';
 import {
   STORAGE_KEYS,
-  getLocalCacheOwnerId,
   getOrCreateDeviceId,
   loadFromStorage,
   saveToStorage,
 } from '../storage/localStorageRepository';
 import { isGuestAccess } from '../application/guestAccess';
-import { countPendingChanges } from '../logic/syncStatus';
 import { generateUUID } from '../logic/uuid';
 import { applyCommunityDeletion } from '../application/localCommunityUseCases';
 import {
   buildFinishedSessionResult,
   buildSessionFromCommunity,
 } from '../application/sessionLifecycleUseCases';
-import { buildPendingDeliveryNotice, getAccountDisplay } from '@app/appShellViewModel';
+import { getAccountDisplay } from '@app/appShellViewModel';
 import {
   buildBackupFileName,
   buildBackupPayload,
@@ -79,7 +77,6 @@ import {
 import { buildVutRevealItems, shouldQueueOrganizerReveal } from '../application/vutRevealUseCases';
 import { useAthleteNight } from '../hooks/useAthleteNight';
 import { AthleteNightReveal } from '../components/player/AthleteNightReveal';
-import { planStartupCloudDownload } from '../application/cloudSyncStartupUseCases';
 import {
   bindMaterializedRoundToSession,
   buildWalkoverMaterializedRound,
@@ -119,9 +116,20 @@ export function AppShell() {
   const sess = useSession();
   const play = usePlayers(sess.games, sess.pointEvents, sess.teams);
   const comm = useCommunities();
-  const communityPresence = useCommunityPresence();
+  const onlineUserId = comm.online ? (auth.user?.id ?? null) : null;
+  const communityPresence = useCommunityPresence({
+    online: comm.online,
+    userId: onlineUserId,
+    communities: comm.communities,
+    onError: (msg) => toasts.push(msg, 'error'),
+  });
   const communityRules = useCommunityRules();
-  const whatsAppLists = useWhatsAppListTemplates();
+  const whatsAppLists = useWhatsAppListTemplates({
+    online: comm.online,
+    userId: onlineUserId,
+    communities: comm.communities,
+    onError: (msg) => toasts.push(msg, 'error'),
+  });
   const championships = useChampionships({
     online: Boolean(auth.user && auth.isSupabaseConfigured),
     userId: auth.user?.id ?? null,
@@ -171,7 +179,6 @@ export function AppShell() {
 
   useCommunityRealtime(currentCommunity?.cloudId ?? null);
 
-  const onlineUserId = comm.online ? (auth.user?.id ?? null) : null;
   useEffect(() => {
     clearAccountEntitiesFromStorage(onlineUserId);
   }, [onlineUserId]);
@@ -190,71 +197,21 @@ export function AppShell() {
     communities: comm.communities,
   });
 
-  // ── Cloud sync ────────────────────────────────────────────────────────────
+  // ── Cloud refresh ─────────────────────────────────────────────────────────
 
-  const pendingChanges = useMemo(() => {
-    if (!auth.user) return 0;
-    return countPendingChanges([
-      whatsAppLists.rawTemplates,
-      whatsAppLists.drafts,
-      communityPresence.presenceRecords,
-    ]);
-  }, [
-    auth.user,
-    whatsAppLists.rawTemplates,
-    whatsAppLists.drafts,
-    communityPresence.presenceRecords,
-  ]);
-
-  const cloudSync = useCloudSync({
-    pendingChanges,
-    userId: auth.user?.id ?? null,
-    communities: comm.rawCommunities,
-    players: play.rawPlayers,
-    rules: communityRules.rawRules,
-    templates: whatsAppLists.rawTemplates,
-    setTemplates: whatsAppLists.setTemplates,
-    drafts: whatsAppLists.drafts,
-    setDrafts: whatsAppLists.setDrafts,
-    sessions: sess.rawSessions,
-    teams: sess.teams,
-    games: sess.games,
-    pointEvents: sess.rawPointEvents,
-    gameReports: sess.gameReports,
-    sessionReports: sess.sessionReports,
-    presenceRecords: communityPresence.presenceRecords,
-    setPresenceRecords: communityPresence.setPresenceRecords,
-    onToast: toasts.push,
-  });
-
-  const autoSyncedForUser = useRef<string | null>(null);
-
-  const pendingDeliveryNotice = buildPendingDeliveryNotice({
-    pendingChanges,
-    connectivity: cloudSync.connectivity,
-    hasOpenFailure: (cloudSync.syncIssueSummary?.openCount ?? 0) > 0,
-  });
-
-  // ── Auto-sync on login (download-first) ───────────────────────────────────
-  // Na entrada, ADOTAMOS o estado da nuvem (fonte da verdade) baixando-o — isso
-  // hidrata cloudId/filiação e CONVERGE os ids entre dispositivos. NÃO empurramos
-  // só o estado local na entrada: um device com localStorage desatualizado empurrava
-  // comunidades duplicadas e apagava vínculos. Só baixa quando NÃO há mudanças
-  // locais pendentes; havendo, o sync automático de useCloudSync mescla nuvem e
-  // local em vez de sobrescrever o trabalho offline. Uma vez por usuário.
-  useEffect(() => {
-    const plan = planStartupCloudDownload({
-      authState: auth.state.kind,
-      isSupabaseConfigured: auth.isSupabaseConfigured,
-      userId: auth.user?.id ?? null,
-      autoSyncedForUserId: autoSyncedForUser.current,
-      cacheOwnerId: getLocalCacheOwnerId(),
-      pendingChanges,
-    });
-    autoSyncedForUser.current = plan.nextAutoSyncedForUserId;
-    if (plan.shouldDownload) cloudSync.downloadFromCloud({ silent: true }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth.state.kind, auth.isSupabaseConfigured, auth.user?.id, pendingChanges]);
+  const queryClient = useQueryClient();
+  const [cloudRefreshing, setCloudRefreshing] = useState(false);
+  const [lastCloudRefreshAt, setLastCloudRefreshAt] = useState<string | null>(null);
+  const refreshCloudData = useCallback(async () => {
+    setCloudRefreshing(true);
+    try {
+      await queryClient.invalidateQueries();
+      setLastCloudRefreshAt(new Date().toISOString());
+    } finally {
+      setCloudRefreshing(false);
+    }
+  }, [queryClient]);
+  const pendingChanges = 0;
 
   // ── Backup actions ────────────────────────────────────────────────────────
 
@@ -879,35 +836,6 @@ export function AppShell() {
 
   const isGuest = isGuestAccess(auth.state);
 
-  // Conversão de convidado: o acervo montado no modo local não tem dono
-  // (`getLocalCacheOwnerId()` nulo), e `validateCacheOwner` deixa um cache sem
-  // dono passar. Um upload no primeiro login carimba o dono e leva a pelada
-  // inteira para a conta nova, sem o usuário recomeçar nada.
-  const guestMigrationRef = useRef(false);
-  useEffect(() => {
-    if (guestMigrationRef.current) return;
-    if (!auth.isSupabaseConfigured || !auth.user?.id) return;
-    if (getLocalCacheOwnerId()) return;
-    if (play.rawPlayers.length === 0 && sess.sessions.length === 0) return;
-
-    guestMigrationRef.current = true;
-    void cloudSync
-      .uploadToCloud()
-      .then(() => toasts.push('Sua pelada local agora está vinculada à sua conta.', 'success'))
-      .catch(() => {
-        // A falha já foi registrada no ledger de sync; o acervo continua salvo
-        // localmente e a próxima tentativa acontece pelo painel de sincronização.
-        guestMigrationRef.current = false;
-      });
-  }, [
-    auth.isSupabaseConfigured,
-    auth.user?.id,
-    cloudSync,
-    play.rawPlayers.length,
-    sess.sessions.length,
-    toasts,
-  ]);
-
   const navItems = getShellNavigationItems({
     pathname: location.pathname,
     isStaff: auth.isStaff,
@@ -946,7 +874,9 @@ export function AppShell() {
     championships,
     auth,
     toasts,
-    cloudSync,
+    refreshCloudData,
+    cloudRefreshing,
+    lastCloudRefreshAt,
     wizard,
     currentDeviceId,
     sessionDraft,
@@ -975,15 +905,6 @@ export function AppShell() {
         inert={!!athleteNight.night}
         className="drawer-content flex flex-col min-h-screen min-w-0 bg-base-100 text-base-content"
       >
-        {pendingDeliveryNotice && (
-          <button
-            type="button"
-            onClick={() => navigate(paths.perfilSync)}
-            className="w-full bg-warning/20 text-warning-content text-xs font-bold px-4 py-2 text-left"
-          >
-            {pendingDeliveryNotice.message} Toque para ver os detalhes.
-          </button>
-        )}
         <header className="h-[72px] bg-base-200 border-b border-base-300 flex items-center justify-between px-4 sm:px-8 sticky top-0 z-20">
           <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
             <label

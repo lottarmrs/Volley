@@ -10,7 +10,6 @@ import type { useWhatsAppListTemplates } from '../hooks/useWhatsAppListTemplates
 import type { useChampionships } from '../hooks/useChampionships';
 import type { useAuth } from '../hooks/useAuth';
 import type { useToast } from '@ui/common/useToast';
-import type { useCloudSync } from '../hooks/useCloudSync';
 import type { useSessionWizard } from '../hooks/useSessionWizard';
 import type { SessionDraft } from '../logic/sessionDraft';
 
@@ -24,7 +23,9 @@ export interface ShellApi {
   championships: ReturnType<typeof useChampionships>;
   auth: ReturnType<typeof useAuth>;
   toasts: ReturnType<typeof useToast>;
-  cloudSync: ReturnType<typeof useCloudSync>;
+  refreshCloudData: () => Promise<void>;
+  cloudRefreshing: boolean;
+  lastCloudRefreshAt: string | null;
   wizard: ReturnType<typeof useSessionWizard>;
   currentDeviceId: string;
   sessionDraft: SessionDraft | null;

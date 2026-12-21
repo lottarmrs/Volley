@@ -27,6 +27,7 @@ import { supabaseAuthClient } from '@infra/supabase/authClient';
 import { normalizeHandle, validateHandle } from '@logic/handle';
 import { useHandleAvailability } from '@hooks/useHandleAvailability';
 import { useGoogleAuthEnabled } from '@hooks/useGoogleAuthEnabled';
+import { useConnectivity } from '@hooks/useConnectivity';
 import { clearSessionDraft } from '../../logic/sessionDraft';
 import { useShell } from '../shellContext';
 import { useScoringOffline } from '@hooks/useScoringOffline';
@@ -432,8 +433,9 @@ export function HandleChangeForm({ onDone }: { onDone: () => void }) {
 }
 
 export function PerfilSyncRoute() {
-  const { auth, cloudSync, play } = useShell();
+  const { auth, refreshCloudData, cloudRefreshing, lastCloudRefreshAt } = useShell();
   const googleEnabled = useGoogleAuthEnabled(supabaseAuthClient.isGoogleEnabled);
+  const connectivity = useConnectivity();
   return (
     <AccountSyncView
       contract={buildAccountSyncViewContract({
@@ -441,18 +443,13 @@ export function PerfilSyncRoute() {
         profile: auth.profile,
         loading: auth.loading,
         isSupabaseConfigured: auth.isSupabaseConfigured,
+        isOnline: connectivity.state !== 'offline',
+        lastRefreshedAt: lastCloudRefreshAt,
+        refreshing: cloudRefreshing,
         googleEnabled,
+        onRefreshCloudData: refreshCloudData,
         onSignOut: auth.signOut,
         onLinkGoogleIdentity: supabaseAuthClient.linkGoogleIdentity,
-        onSync: cloudSync.sync,
-        onRepairDuplicates: cloudSync.repairDuplicateCloudData,
-        lastSyncedAt: cloudSync.lastSyncedAt,
-        syncLoading: cloudSync.syncLoading,
-        players: play.players,
-        recoverableSyncActions: cloudSync.recoverableSyncActions,
-        syncIssueSummary: cloudSync.syncIssueSummary,
-        onRetryPrimarySyncAction: cloudSync.retryPrimarySyncAction,
-        onClearResolvedSyncIssues: cloudSync.clearResolvedSyncIssues,
       })}
     />
   );

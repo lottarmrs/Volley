@@ -358,6 +358,73 @@ describe('useCommunityPresence (online mode)', () => {
     await waitFor(() =>
       expect(onError).toHaveBeenCalledWith('Sem permissão para salvar presença.'),
     );
+    expect(result.current.getPresence('comm-app-1')?.items).toEqual([
+      { playerId: 'p1', status: 'present' },
+    ]);
     expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it('accumulates rapid back-to-back online taps optimistically without overwriting each other', async () => {
+    let resolveFirst!: (val: ReturnType<typeof appOk<CommunityPresence>>) => void;
+    let resolveSecond!: (val: ReturnType<typeof appOk<CommunityPresence>>) => void;
+    const firstPromise = new Promise<ReturnType<typeof appOk<CommunityPresence>>>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<ReturnType<typeof appOk<CommunityPresence>>>((resolve) => {
+      resolveSecond = resolve;
+    });
+    vi.mocked(savePresenceOnline)
+      .mockReturnValueOnce(firstPromise)
+      .mockReturnValueOnce(secondPromise);
+
+    const { client, wrapper } = makeWrapper();
+    const { result } = renderHook(
+      () =>
+        useCommunityPresence({
+          online: true,
+          userId: 'u1',
+          communities: onlineCommunities,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => {
+      result.current.setPresenceStatus('comm-app-1', 'p2', 'present');
+      result.current.setPresenceStatus('comm-app-1', 'p3', 'maybe');
+    });
+
+    expect(
+      client
+        .getQueryData<CommunityPresence[]>(queryKeys.presenca('u1'))
+        ?.find((item) => item.date === todayDate())?.items,
+    ).toEqual([
+      { playerId: 'p1', status: 'present' },
+      { playerId: 'p2', status: 'present' },
+      { playerId: 'p3', status: 'maybe' },
+    ]);
+    await waitFor(() => {
+      expect(result.current.getPresence('comm-app-1')?.items).toEqual([
+        { playerId: 'p1', status: 'present' },
+        { playerId: 'p2', status: 'present' },
+        { playerId: 'p3', status: 'maybe' },
+      ]);
+    });
+    expect(savePresenceOnline).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(savePresenceOnline).mock.calls[0][0].record.items).toEqual([
+      { playerId: 'p1', status: 'present' },
+      { playerId: 'p2', status: 'present' },
+    ]);
+    expect(vi.mocked(savePresenceOnline).mock.calls[1][0].record.items).toEqual([
+      { playerId: 'p1', status: 'present' },
+      { playerId: 'p2', status: 'present' },
+      { playerId: 'p3', status: 'maybe' },
+    ]);
+
+    await act(async () => {
+      resolveFirst(appOk(vi.mocked(savePresenceOnline).mock.calls[0][0].record));
+      resolveSecond(appOk(vi.mocked(savePresenceOnline).mock.calls[1][0].record));
+      await Promise.all([firstPromise, secondPromise]);
+    });
   });
 });

@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAccountSyncViewContract } from './accountSyncViewContract';
 import type { AccountSyncViewContractInput } from './accountSyncViewContract';
-import type { RecoverableSyncActions, SyncIssueSummary } from '@logic/syncIssueLedger';
 
 function spy() {
   const calls: unknown[][] = [];
@@ -25,31 +24,6 @@ function asyncSpy() {
 
 type AsyncSpy = ReturnType<typeof asyncSpy>;
 
-function recoverableActions(
-  overrides: Partial<RecoverableSyncActions> = {},
-): RecoverableSyncActions {
-  return {
-    openIssueCount: 0,
-    canRetryUpload: false,
-    canRetrySync: false,
-    canRetryDownload: false,
-    primaryAction: null,
-    primaryActionLabel: null,
-    ...overrides,
-  };
-}
-
-function issueSummary(overrides: Partial<SyncIssueSummary> = {}): SyncIssueSummary {
-  return {
-    openCount: 0,
-    resolvedCount: 0,
-    totalOpenOccurrences: 0,
-    openByOperation: {},
-    latestOpen: [],
-    ...overrides,
-  };
-}
-
 function makeInput(
   overrides: Partial<AccountSyncViewContractInput> = {},
 ): AccountSyncViewContractInput {
@@ -58,59 +32,48 @@ function makeInput(
     profile: null,
     loading: false,
     isSupabaseConfigured: true,
-    lastSyncedAt: null,
-    syncLoading: false,
-    players: [],
-    onSync: () => Promise.resolve(),
-    onRepairDuplicates: () => Promise.resolve(),
+    isOnline: true,
+    lastRefreshedAt: null,
+    refreshing: false,
+    onRefreshCloudData: () => Promise.resolve(),
     onSignOut: () => Promise.resolve(),
     onLinkGoogleIdentity: () => Promise.resolve(),
     ...overrides,
   };
 }
 
-test('buildModel projeta os 10 campos de dados', () => {
+test('buildModel projeta os campos de estado online', () => {
   const c = buildAccountSyncViewContract(
     makeInput({
       user: { id: 'u2', email: 'c@d.com' },
       loading: true,
       isSupabaseConfigured: false,
-      lastSyncedAt: '2026-01-01T00:00:00.000Z',
-      syncLoading: true,
-      recoverableSyncActions: recoverableActions({ openIssueCount: 3 }),
-      syncIssueSummary: issueSummary({ openCount: 3 }),
+      isOnline: false,
+      lastRefreshedAt: '2026-01-01T00:00:00.000Z',
+      refreshing: true,
     }),
   );
   assert.deepEqual(c.model.user, { id: 'u2', email: 'c@d.com' });
   assert.equal(c.model.loading, true);
   assert.equal(c.model.isSupabaseConfigured, false);
-  assert.equal(c.model.lastSyncedAt, '2026-01-01T00:00:00.000Z');
-  assert.equal(c.model.syncLoading, true);
-  assert.equal(c.model.recoverableSyncActions?.openIssueCount, 3);
-  assert.equal(c.model.syncIssueSummary?.openCount, 3);
+  assert.equal(c.model.isOnline, false);
+  assert.equal(c.model.lastRefreshedAt, '2026-01-01T00:00:00.000Z');
+  assert.equal(c.model.refreshing, true);
 });
 
 test('buildModel deixa campos opcionais undefined quando omitidos', () => {
   const c = buildAccountSyncViewContract(makeInput());
-  assert.equal(c.model.recoverableSyncActions, undefined);
-  assert.equal(c.model.syncIssueSummary, undefined);
   assert.equal(c.model.syncConflicts, undefined);
+  assert.equal(c.model.googleEnabled, undefined);
 });
 
-test('sync chama onSync', async () => {
-  const onSync = asyncSpy() as unknown as AsyncSpy;
-  const c = buildAccountSyncViewContract(makeInput({ onSync: onSync.fn as never }));
-  await c.dispatch({ kind: 'sync' });
-  assert.equal(onSync.calls.length, 1);
-});
-
-test('repairDuplicates chama onRepairDuplicates', async () => {
-  const onRepairDuplicates = asyncSpy() as unknown as AsyncSpy;
+test('refresh chama onRefreshCloudData', async () => {
+  const onRefreshCloudData = asyncSpy() as unknown as AsyncSpy;
   const c = buildAccountSyncViewContract(
-    makeInput({ onRepairDuplicates: onRepairDuplicates.fn as never }),
+    makeInput({ onRefreshCloudData: onRefreshCloudData.fn as never }),
   );
-  await c.dispatch({ kind: 'repairDuplicates' });
-  assert.equal(onRepairDuplicates.calls.length, 1);
+  await c.dispatch({ kind: 'refresh' });
+  assert.equal(onRefreshCloudData.calls.length, 1);
 });
 
 test('signOut chama onSignOut', async () => {
@@ -127,34 +90,6 @@ test('linkGoogleIdentity chama onLinkGoogleIdentity', async () => {
   );
   await c.dispatch({ kind: 'linkGoogleIdentity' });
   assert.equal(onLinkGoogleIdentity.calls.length, 1);
-});
-
-test('retryPrimarySyncAction chama onRetryPrimarySyncAction quando fornecido', async () => {
-  const onRetryPrimarySyncAction = asyncSpy() as unknown as AsyncSpy;
-  const c = buildAccountSyncViewContract(
-    makeInput({ onRetryPrimarySyncAction: onRetryPrimarySyncAction.fn as never }),
-  );
-  await c.dispatch({ kind: 'retryPrimarySyncAction' });
-  assert.equal(onRetryPrimarySyncAction.calls.length, 1);
-});
-
-test('retryPrimarySyncAction nao lanca quando callback ausente', async () => {
-  const c = buildAccountSyncViewContract(makeInput({ onRetryPrimarySyncAction: undefined }));
-  await c.dispatch({ kind: 'retryPrimarySyncAction' });
-});
-
-test('clearResolvedSyncIssues chama onClearResolvedSyncIssues quando fornecido', async () => {
-  const onClearResolvedSyncIssues = asyncSpy() as unknown as AsyncSpy;
-  const c = buildAccountSyncViewContract(
-    makeInput({ onClearResolvedSyncIssues: onClearResolvedSyncIssues.fn as never }),
-  );
-  await c.dispatch({ kind: 'clearResolvedSyncIssues' });
-  assert.equal(onClearResolvedSyncIssues.calls.length, 1);
-});
-
-test('clearResolvedSyncIssues nao lanca quando callback ausente', async () => {
-  const c = buildAccountSyncViewContract(makeInput({ onClearResolvedSyncIssues: undefined }));
-  await c.dispatch({ kind: 'clearResolvedSyncIssues' });
 });
 
 test('keepMineConflict chama onKeepMineConflict com sessionId', async () => {
@@ -188,19 +123,19 @@ test('keepTheirsConflict nao lanca quando callback ausente', async () => {
 });
 
 test('cada intent chama apenas o seu callback (mutual exclusion)', async () => {
-  const onSync = asyncSpy() as unknown as AsyncSpy;
+  const onRefreshCloudData = asyncSpy() as unknown as AsyncSpy;
   const onSignOut = asyncSpy() as unknown as AsyncSpy;
   const c = buildAccountSyncViewContract(
     makeInput({
-      onSync: onSync.fn as never,
+      onRefreshCloudData: onRefreshCloudData.fn as never,
       onSignOut: onSignOut.fn as never,
     }),
   );
-  await c.dispatch({ kind: 'sync' });
-  assert.equal(onSync.calls.length, 1);
+  await c.dispatch({ kind: 'refresh' });
+  assert.equal(onRefreshCloudData.calls.length, 1);
   assert.equal(onSignOut.calls.length, 0);
 
   await c.dispatch({ kind: 'signOut' });
-  assert.equal(onSync.calls.length, 1);
+  assert.equal(onRefreshCloudData.calls.length, 1);
   assert.equal(onSignOut.calls.length, 1);
 });

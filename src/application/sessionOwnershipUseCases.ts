@@ -1,5 +1,5 @@
 import { appOk, productError, technicalError, type AppResult } from './appResult';
-import { classifySyncError } from '../logic/syncBackoff';
+import { isPermissionError } from './onlineErrors';
 import { getOrCreateDeviceId } from '../storage/localStorageRepository';
 import { sessionOwnershipCloudService } from '@infra/supabase/sessionOwnershipCloudService';
 
@@ -111,7 +111,7 @@ async function executarPosse(
     // O RPC devolve 42501 quando outra pessoa esta com o controle. Essa e uma
     // resposta de produto, nao falha tecnica: a mensagem do servidor ja nomeia o caso.
     const bruto = error as { message?: string } | null;
-    if (classifySyncError(error) === 'authorization' && bruto?.message?.trim()) {
+    if (isPermissionError(error) && bruto?.message?.trim()) {
       return productError('permission_denied', bruto.message.trim());
     }
     return technicalError('Não deu para atualizar quem controla a pelada.', error);

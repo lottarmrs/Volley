@@ -12,17 +12,6 @@ import {
 
 type DbRecord = Record<string, any>;
 
-export interface OperationalSyncPayload {
-  sessions: Session[];
-  teams: Team[];
-  games: Game[];
-  pointEvents: PointEvent[];
-  gameReports: GameReport[];
-  sessionReports: SessionReport[];
-  presenceRecords: CommunityPresence[];
-  drafts: WhatsAppListDraft[];
-}
-
 export type OperationalTable =
   | 'sessions'
   | 'teams'
@@ -693,39 +682,6 @@ async function bulkUpsertRows(table: OperationalTable, records: DbRecord[]): Pro
 }
 
 export const operationalCloudService = {
-  async fetchAll(): Promise<OperationalSyncPayload> {
-    const [
-      sessionRows,
-      teamRows,
-      gameRows,
-      pointRows,
-      gameReportRows,
-      sessionReportRows,
-      presenceRows,
-      draftRows,
-    ] = await Promise.all([
-      fetchRows('sessions'),
-      fetchRows('teams'),
-      fetchRows('games'),
-      fetchRows('point_events'),
-      fetchRows('game_reports'),
-      fetchRows('session_reports'),
-      fetchRows('community_presence'),
-      fetchRows('whatsapp_list_drafts'),
-    ]);
-
-    return {
-      sessions: sessionRows.map(mapDbToSession),
-      teams: teamRows.map(mapDbToTeam),
-      games: gameRows.map(mapDbToGame),
-      pointEvents: pointRows.map(mapDbToPointEvent),
-      gameReports: gameReportRows.map(mapDbToGameReport),
-      sessionReports: sessionReportRows.map(mapDbToSessionReport),
-      presenceRecords: presenceRows.map(mapDbToPresence),
-      drafts: draftRows.map(mapDbToDraft),
-    };
-  },
-
   async fetchPresenceAndDrafts(): Promise<{
     presenceRecords: CommunityPresence[];
     drafts: WhatsAppListDraft[];

@@ -111,6 +111,11 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
       if (nextRecords === current) return;
       const nextRecord = selectLocalPresence(nextRecords, communityId, date);
       if (!nextRecord) return;
+      const previousRecords = queryClient.getQueryData<CommunityPresence[]>(
+        queryKeys.presenca(userId),
+      );
+      presenceRecordsRef.current = nextRecords;
+      queryClient.setQueryData(queryKeys.presenca(userId), nextRecords);
       void savePresenceOnline({
         ownerId: userId,
         record: normalizeRecordCloudId(nextRecord, existing),
@@ -119,6 +124,15 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
         if (result.ok) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
         } else {
+          if (previousRecords !== undefined) {
+            queryClient.setQueryData(queryKeys.presenca(userId), previousRecords);
+            presenceRecordsRef.current = assemblePresenceRecords({
+              records: previousRecords,
+              communities: communitiesRef.current,
+            });
+          } else {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
+          }
           onErrorRef.current?.(result.error.message);
         }
       });

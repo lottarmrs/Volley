@@ -3,10 +3,7 @@ export type CloudHealthLevel = 'operational' | 'attention' | 'offline';
 export interface CloudHealthInput {
   isSupabaseConfigured: boolean;
   hasUser: boolean;
-  lastSyncedAt: string | null;
-  checkedAt?: string;
-  openIssueCount: number;
-  totalOpenOccurrences: number;
+  isOnline: boolean;
 }
 
 export interface CloudHealthViewModel {
@@ -19,7 +16,7 @@ export function buildCloudHealthViewModel(input: CloudHealthInput): CloudHealthV
   if (!input.isSupabaseConfigured) {
     return {
       level: 'offline',
-      title: 'Nuvem indisponivel',
+      title: 'Nuvem indisponível',
       detail: 'Supabase não configurado',
     };
   }
@@ -27,43 +24,22 @@ export function buildCloudHealthViewModel(input: CloudHealthInput): CloudHealthV
   if (!input.hasUser) {
     return {
       level: 'attention',
-      title: 'Login necessario',
-      detail: 'Entre na conta para sincronizar',
+      title: 'Login necessário',
+      detail: 'Entre na conta para acessar seus dados na nuvem',
     };
   }
 
-  if (input.openIssueCount > 0) {
+  if (!input.isOnline) {
     return {
-      level: 'attention',
-      title: 'Requer atenção',
-      detail: `${input.openIssueCount} falha(s) aberta(s), ${input.totalOpenOccurrences} ocorrencia(s)`,
-    };
-  }
-
-  if (isLastSyncStale(input.lastSyncedAt, input.checkedAt)) {
-    return {
-      level: 'attention',
-      title: 'Backup desatualizado',
-      detail: 'Última sincronização há mais de 48h',
+      level: 'offline',
+      title: 'Sem conexão',
+      detail: 'Sem conexão · alterações exigem internet',
     };
   }
 
   return {
     level: 'operational',
-    title: 'Operacional',
-    detail: input.lastSyncedAt
-      ? 'Última sincronização registrada'
-      : 'Pronto para primeira sincronizacao',
+    title: 'Nuvem em Tempo Real',
+    detail: 'Conectado · dados sincronizados automaticamente',
   };
-}
-
-function isLastSyncStale(lastSyncedAt: string | null, checkedAt?: string): boolean {
-  if (!lastSyncedAt) return false;
-
-  const lastSyncTime = Date.parse(lastSyncedAt);
-  const checkedTime = checkedAt ? Date.parse(checkedAt) : Date.now();
-  if (!Number.isFinite(lastSyncTime) || !Number.isFinite(checkedTime)) return false;
-
-  const staleThresholdMs = 48 * 60 * 60 * 1000;
-  return checkedTime - lastSyncTime > staleThresholdMs;
 }

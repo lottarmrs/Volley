@@ -102,15 +102,6 @@ vi.mock('../hooks/useAuth', () => ({
   }),
 }));
 
-vi.mock('../hooks/useCloudSync', () => ({
-  useCloudSync: () => ({
-    cloudConfigured: false,
-    syncStatus: 'idle',
-    syncCloudData: vi.fn(),
-    downloadFromCloud: vi.fn().mockResolvedValue(undefined),
-  }),
-}));
-
 vi.mock('../hooks/useCommunities', () => ({
   useCommunities: () => ({
     communities: mockCommunities.current,

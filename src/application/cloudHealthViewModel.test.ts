@@ -6,55 +6,44 @@ test('cloud health reports offline when Supabase is not configured', () => {
   const health = buildCloudHealthViewModel({
     isSupabaseConfigured: false,
     hasUser: false,
-    lastSyncedAt: null,
-    openIssueCount: 0,
-    totalOpenOccurrences: 0,
+    isOnline: true,
   });
 
   assert.equal(health.level, 'offline');
-  assert.equal(health.title, 'Nuvem indisponivel');
+  assert.equal(health.title, 'Nuvem indisponível');
 });
 
-test('cloud health asks for attention when open sync issues exist', () => {
+test('cloud health asks for login when user is missing', () => {
   const health = buildCloudHealthViewModel({
     isSupabaseConfigured: true,
-    hasUser: true,
-    lastSyncedAt: '2026-07-09T03:00:00.000Z',
-    openIssueCount: 2,
-    totalOpenOccurrences: 5,
+    hasUser: false,
+    isOnline: true,
   });
 
   assert.equal(health.level, 'attention');
-  assert.equal(health.title, 'Requer atenção');
-  assert.equal(health.detail, '2 falha(s) aberta(s), 5 ocorrencia(s)');
+  assert.equal(health.title, 'Login necessário');
 });
 
-test('cloud health reports operational when configured and clean', () => {
+test('cloud health reports offline when browser has no connection', () => {
   const health = buildCloudHealthViewModel({
     isSupabaseConfigured: true,
     hasUser: true,
-    lastSyncedAt: '2026-07-09T03:00:00.000Z',
-    checkedAt: '2026-07-09T04:00:00.000Z',
-    openIssueCount: 0,
-    totalOpenOccurrences: 0,
+    isOnline: false,
+  });
+
+  assert.equal(health.level, 'offline');
+  assert.equal(health.title, 'Sem conexão');
+  assert.equal(health.detail, 'Sem conexão · alterações exigem internet');
+});
+
+test('cloud health reports operational when configured, signed in, and online', () => {
+  const health = buildCloudHealthViewModel({
+    isSupabaseConfigured: true,
+    hasUser: true,
+    isOnline: true,
   });
 
   assert.equal(health.level, 'operational');
-  assert.equal(health.title, 'Operacional');
-  assert.equal(health.detail, 'Última sincronização registrada');
-});
-
-test('cloud health asks for attention when last sync is stale', () => {
-  const health = buildCloudHealthViewModel({
-    isSupabaseConfigured: true,
-    hasUser: true,
-    lastSyncedAt: '2026-07-06T03:00:00.000Z',
-    checkedAt: '2026-07-09T03:00:00.000Z',
-    openIssueCount: 0,
-    totalOpenOccurrences: 0,
-  });
-
-  assert.equal(health.level, 'attention');
-  assert.equal(health.title, 'Backup desatualizado');
-  assert.equal(health.detail, 'Última sincronização há mais de 48h');
+  assert.equal(health.title, 'Nuvem em Tempo Real');
+  assert.equal(health.detail, 'Conectado · dados sincronizados automaticamente');
 });

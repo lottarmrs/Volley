@@ -280,4 +280,39 @@ describe('SessionActiveView torneio sem sinal', () => {
       expect((botao as HTMLButtonElement).disabled).toBe(true);
     }
   });
+
+  it('usa fallback direct_3 quando tieBreakMethod esta ausente na metadata e config', () => {
+    const noop = () => {};
+    const semTieBreak = makeSession('s1', {
+      status: 'active',
+      type: 'free_play',
+      teamIds: ['ta', 'tb'],
+      config: { ...makeFreePlayConfig(), tieBreakMethod: undefined } as never,
+    });
+    render(
+      <MemoryRouter>
+        <SessionActiveView
+          contract={buildSessionActiveViewContract({
+            activeSession: semTieBreak,
+            games: [jogo],
+            pointEvents: [],
+            players: [],
+            sessionTeams: [teamA, teamB],
+            gameReports: [],
+            currentDeviceId: 'aparelho',
+            offline: false,
+            readOnly: false,
+            scoreQueue: fila(),
+            setGames: noop,
+            setPointEvents: noop,
+            setGameReports: noop,
+            setActiveSession: noop,
+            onExit: noop,
+            onFinishSession: noop,
+          })}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText(/Até 15 pts · 3 Direto/i)).toBeTruthy();
+  });
 });

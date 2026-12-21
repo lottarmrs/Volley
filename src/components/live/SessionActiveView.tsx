@@ -489,7 +489,7 @@ export const SessionActiveView = ({
   const teamB = sessionTeams.find((t) => t.id === currentGame.teamBId);
   const activeMaxPoints = currentGame?.metadata?.maxPoints ?? activeSession.config?.maxPoints ?? 15;
   const activeTieBreakMethod =
-    currentGame?.metadata?.tieBreakMethod ?? activeSession.config?.tieBreakMethod;
+    currentGame?.metadata?.tieBreakMethod ?? activeSession.config?.tieBreakMethod ?? 'direct_3';
 
   if (!teamA || !teamB) {
     return (

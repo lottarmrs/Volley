@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { TournamentActiveView } from './TournamentActiveView';
-import { makeSession, makeTeam } from '../../test/fixtures';
+import { makeGame, makeSession, makeTeam } from '../../test/fixtures';
 
 const teamA = makeTeam('team-a', 'tournament-1', []);
 const teamB = makeTeam('team-b', 'tournament-1', []);
@@ -92,5 +92,42 @@ describe('TournamentActiveView encerrar travado', () => {
     render(<TournamentActiveView {...baseProps} activeSession={activeSession} />);
     const encerrar = screen.getByRole('button', { name: /encerrar/i }) as HTMLButtonElement;
     expect(encerrar.disabled).toBe(false);
+  });
+});
+
+describe('TournamentActiveView regra exibida', () => {
+  it('usa fallback de metadata/15/direct_3 quando activeSession.config omite maxPoints e tieBreakMethod', () => {
+    const activeSession = makeSession('tournament-1', {
+      type: 'tournament',
+      status: 'active',
+      config: { type: 'tournament', format: 'round_robin' } as never,
+    });
+    const currentGame = makeGame('g1', 'tournament-1', {
+      teamAId: 'team-a',
+      teamBId: 'team-b',
+      status: 'active',
+      setTargets: [],
+      metadata: { maxPoints: 21 },
+    });
+    render(
+      <TournamentActiveView
+        {...baseProps}
+        activeSession={activeSession}
+        currentGame={currentGame}
+        sessionGames={[currentGame]}
+        games={[currentGame]}
+      />,
+    );
+    expect(screen.getByText(/Até 21 - 3 direto/i)).toBeTruthy();
+  });
+
+  it('usa fallback padrão 15 e 3 direto quando metadata e config omitem regra', () => {
+    const activeSession = makeSession('tournament-1', {
+      type: 'tournament',
+      status: 'active',
+      config: { type: 'tournament', format: 'round_robin' } as never,
+    });
+    render(<TournamentActiveView {...baseProps} activeSession={activeSession} />);
+    expect(screen.getByText(/Até 15 - 3 direto/i)).toBeTruthy();
   });
 });

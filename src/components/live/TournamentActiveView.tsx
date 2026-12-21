@@ -190,6 +190,9 @@ export const TournamentActiveView = ({
 
   const teamA = currentGame ? sessionTeams.find((t) => t.id === currentGame.teamAId) : null;
   const teamB = currentGame ? sessionTeams.find((t) => t.id === currentGame.teamBId) : null;
+  const activeMaxPoints = currentGame?.metadata?.maxPoints ?? activeSession.config?.maxPoints ?? 15;
+  const activeTieBreakMethod =
+    currentGame?.metadata?.tieBreakMethod ?? activeSession.config?.tieBreakMethod ?? 'direct_3';
 
   const getTeamColor = (teamId: string) => {
     const idx = sessionTeams.findIndex((t) => t.id === teamId);
@@ -381,8 +384,8 @@ export const TournamentActiveView = ({
           <div className="stat-value text-base font-bold uppercase text-base-content">
             {currentGame?.setTargets?.length
               ? 'Sets ' + currentGame.setTargets.join('/')
-              : 'Até ' + activeSession.config?.maxPoints}{' '}
-            - {activeSession.config?.tieBreakMethod === 'direct_3' ? '3 direto' : 'Vai a 2'}
+              : 'Até ' + activeMaxPoints}{' '}
+            - {activeTieBreakMethod === 'direct_3' ? '3 direto' : 'Vai a 2'}
           </div>
         </div>
       </div>

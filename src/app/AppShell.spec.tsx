@@ -10,6 +10,7 @@ import { SessionProvider } from '../ui/common/SessionProvider';
 import { SessionContext, type SessionContextValue } from '../ui/common/useSession';
 import { useSessions } from '../hooks/useSessions';
 import { buildVutCard } from '@logic/futCards';
+import { makeTeam } from '../test/fixtures';
 import { appOk } from '@app/appResult';
 import { toOnlineError } from '@app/onlineErrors';
 import type { AthleteNight } from '@app/athleteNight';
@@ -19,6 +20,7 @@ import type {
   ChampionshipTeam,
   Community,
   Player,
+  Team,
 } from '@shared/types';
 
 const { mockCommunities, mockChampionships, mockStartQuickPelada, mockLinkRoundToSessionOnline } =
@@ -289,6 +291,7 @@ describe('AppShell materializeChampionshipRound (online)', () => {
 
   function SessaoOnline({
     children,
+    teams = [],
     setTeams = vi.fn(),
     setGames = vi.fn(),
     setSessions = vi.fn(),
@@ -297,6 +300,7 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     refresh = vi.fn(async () => undefined),
   }: {
     children: ReactNode;
+    teams?: Team[];
     setTeams?: SessionContextValue['setTeams'];
     setGames?: SessionContextValue['setGames'];
     setSessions?: SessionContextValue['setSessions'];
@@ -311,6 +315,7 @@ describe('AppShell materializeChampionshipRound (online)', () => {
           ...real,
           online: true,
           activeSession: null,
+          teams,
           setTeams,
           setGames,
           setSessions,
@@ -324,13 +329,21 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     );
   }
 
-  function renderOnlineShell(round: ChampionshipRound) {
+  function renderOnlineShell(
+    round: ChampionshipRound,
+    options?: {
+      championshipTeams?: ChampionshipTeam[];
+      teams?: Team[];
+      setTeams?: SessionContextValue['setTeams'];
+    },
+  ) {
+    const championshipTeams = options?.championshipTeams ?? baseTeams;
     mockCommunities.current = [baseCommunity];
     mockChampionships.online = true;
     mockChampionships.championships = [baseChampionship];
     mockChampionships.rawChampionships = [baseChampionship];
-    mockChampionships.championshipTeams = baseTeams;
-    mockChampionships.rawChampionshipTeams = baseTeams;
+    mockChampionships.championshipTeams = championshipTeams;
+    mockChampionships.rawChampionshipTeams = championshipTeams;
     mockChampionships.championshipRounds = [round];
     mockChampionships.rawChampionshipRounds = [round];
 
@@ -342,7 +355,13 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ToastProvider>
-          <SessaoOnline setActiveSession={setActiveSession} flush={flush} refresh={refresh}>
+          <SessaoOnline
+            teams={options?.teams}
+            setTeams={options?.setTeams}
+            setActiveSession={setActiveSession}
+            flush={flush}
+            refresh={refresh}
+          >
             <MemoryRouter initialEntries={['/painel']}>
               <Routes>
                 <Route element={<AppShell />}>
@@ -398,6 +417,46 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     expect(mockStartQuickPelada).not.toHaveBeenCalled();
     expect(mockLinkRoundToSessionOnline).not.toHaveBeenCalled();
     expect(mockChampionships.refresh).not.toHaveBeenCalled();
+  });
+
+  it('recusa materializar rodada online quando algum time da rodada não tem cloudId', async () => {
+    const teamsWithoutCloud = [baseTeams[0], { ...baseTeams[1], cloudId: undefined }];
+    const { getShell } = renderOnlineShell(baseRound, { championshipTeams: teamsWithoutCloud });
+    const result = await getShell().materializeChampionshipRound('r1');
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.kind).toBe('product');
+      if (result.error.kind === 'product') {
+        expect(result.error.code).toBe('cloud_unavailable');
+        expect(result.error.message).toBe(
+          'Os times da rodada ainda não estão salvos na nuvem. Atualize a página e tente novamente.',
+        );
+      }
+    }
+    expect(mockStartQuickPelada).not.toHaveBeenCalled();
+    expect(mockLinkRoundToSessionOnline).not.toHaveBeenCalled();
+    expect(mockChampionships.refresh).not.toHaveBeenCalled();
+  });
+
+  it('deleteChampionshipAggregate desvincula sess.team cujo championshipTeamId aponta para team.cloudId', async () => {
+    let sessionTeams: Team[] = [
+      makeTeam('sess-team-1', 'sess-1', ['p1'], {
+        name: 'Águias',
+        championshipTeamId: 't1-cloud',
+      }),
+    ];
+    const setTeams: SessionContextValue['setTeams'] = vi.fn((updater) => {
+      sessionTeams = typeof updater === 'function' ? updater(sessionTeams) : updater;
+    });
+
+    mockChampionships.deleteChampionshipOnline.mockResolvedValueOnce(appOk(undefined));
+    const { getShell } = renderOnlineShell(baseRound, { teams: sessionTeams, setTeams });
+    const result = await getShell().deleteChampionshipAggregate('champ-1');
+
+    expect(result).toEqual(appOk(undefined));
+    expect(setTeams).toHaveBeenCalledTimes(1);
+    expect(sessionTeams[0].championshipTeamId).toBeUndefined();
   });
 
   it('propaga erro 42501 quando linkRoundToSessionOnline falha e não chama refresh nem ativa sessão', async () => {

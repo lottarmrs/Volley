@@ -436,6 +436,19 @@ export function AppShell() {
           'A rodada ainda não está salva na nuvem. Atualize a página e tente novamente.',
         );
       }
+      const resolvedCloudTeamIds = new Map<string, string>();
+      for (const team of result.value.teams) {
+        const cloudId = championships.championshipTeams.find(
+          (ct) => ct.id === team.championshipTeamId,
+        )?.cloudId;
+        if (!cloudId) {
+          return productError(
+            'cloud_unavailable',
+            'Os times da rodada ainda não estão salvos na nuvem. Atualize a página e tente novamente.',
+          );
+        }
+        resolvedCloudTeamIds.set(team.id, cloudId);
+      }
       const community = comm.communities.find((item) => item.id === championship.communityId);
       if (!community) return productError('not_found', 'Comunidade da liga não encontrada.');
       const amarrada = bindMaterializedRoundToSession(result.value, '', now);
@@ -445,9 +458,7 @@ export function AppShell() {
       const rodada = bindMaterializedRoundToSession(result.value, sessionId, now);
       const timesDaRodada = rodada.teams.map((team) => ({
         ...team,
-        championshipTeamId:
-          championships.championshipTeams.find((ct) => ct.id === team.championshipTeamId)
-            ?.cloudId ?? undefined,
+        championshipTeamId: resolvedCloudTeamIds.get(team.id),
       }));
       sess.setTeams((current) => [...current, ...timesDaRodada]);
       sess.setGames((current) => [...current, rodada.game]);
@@ -509,12 +520,15 @@ export function AppShell() {
     return appOk(undefined);
   };
 
-  const collectChampionshipTeamIds = (championshipIds: Set<string>) =>
-    new Set<string>(
-      championships.rawChampionshipTeams
-        .filter((team) => championshipIds.has(team.championshipId))
-        .map((team) => team.id),
-    );
+  const collectChampionshipTeamIds = (championshipIds: Set<string>) => {
+    const ids = new Set<string>();
+    for (const team of championships.rawChampionshipTeams) {
+      if (!championshipIds.has(team.championshipId)) continue;
+      ids.add(team.id);
+      if (team.cloudId) ids.add(team.cloudId);
+    }
+    return ids;
+  };
 
   const detachTeamBridges = (teamIds: Set<string>) => {
     if (teamIds.size === 0) return;

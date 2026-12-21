@@ -365,6 +365,9 @@ export interface Game {
     notes?: string | null;
     originalTeamAId?: string | null;
     originalTeamBId?: string | null;
+    tieBreakMethod?: 'direct_3' | 'win_by_2';
+    maxPoints?: number;
+    hardPointCap?: number | null;
   };
   cloudId?: string;
   cloudOwnerId?: string;

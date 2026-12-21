@@ -211,11 +211,19 @@ export function useLiveSession(
 
         let winnerSymbol: GameWinner = null;
 
+        const tieBreakMethod =
+          currentGame.metadata?.tieBreakMethod ??
+          activeSession.config?.tieBreakMethod ??
+          'direct_3';
+        const maxPoints = currentGame.metadata?.maxPoints ?? activeSession.config?.maxPoints ?? 15;
+        const hardPointCap =
+          currentGame.metadata?.hardPointCap ?? activeSession.config?.hardPointCap;
+
         if (currentGame.setTargets && currentGame.setTargets.length > 1) {
           const matchRules = {
             setTargets: currentGame.setTargets,
-            tieBreakMethod: activeSession.config!.tieBreakMethod!,
-            hardPointCap: activeSession.config!.hardPointCap,
+            tieBreakMethod,
+            hardPointCap,
           };
           const matchState = evaluateMatchState(
             currentGame.sets || [],
@@ -231,9 +239,9 @@ export function useLiveSession(
           updatedGame.scoreA = scoreAfter.teamA;
           updatedGame.scoreB = scoreAfter.teamB;
           const rules = {
-            maxPoints: activeSession.config!.maxPoints,
-            tieBreakMethod: activeSession.config!.tieBreakMethod!,
-            hardPointCap: activeSession.config!.hardPointCap,
+            maxPoints,
+            tieBreakMethod,
+            hardPointCap,
           };
           winnerSymbol = getGameWinner(scoreAfter.teamA, scoreAfter.teamB, rules);
         }
@@ -526,17 +534,16 @@ export function useLiveSession(
 
   const registerWalkover = useCallback(
     (gameId: string, winnerTeamId: string) => {
-      if (!activeSession?.config) return;
-      const pointsPerGame = activeSession.config.maxPoints || 15;
       setGames((prev) =>
         prev.map((game) => {
           if (game.id !== gameId || !['scheduled', 'active', 'paused'].includes(game.status))
             return game;
+          const pointsPerGame = game.metadata?.maxPoints ?? activeSession?.config?.maxPoints ?? 15;
           return createWalkoverResult(game, winnerTeamId, pointsPerGame);
         }),
       );
     },
-    [activeSession?.config, setGames],
+    [activeSession?.config?.maxPoints, setGames],
   );
 
   const pauseGame = useCallback(

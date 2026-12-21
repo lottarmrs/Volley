@@ -289,9 +289,13 @@ export function materializeRound(
     status: 'scheduled',
     startedAt: null,
     pointIds: [],
+    setTargets: [config.maxPoints],
     metadata: {
       originalTeamAId: teamAId,
       originalTeamBId: teamBId,
+      tieBreakMethod: config.tieBreakMethod,
+      maxPoints: config.maxPoints,
+      hardPointCap: config.hardPointCap ?? null,
     },
   };
 

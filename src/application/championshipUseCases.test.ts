@@ -13,6 +13,7 @@ import {
 } from './championshipUseCases';
 import type { ChampionshipRound, ChampionshipTeam, Game, PointEvent } from '../types';
 import { makePlayer, makeGame, makeTeam, makeSession } from '../test/fixtures';
+import { mapDbToGame, mapGameToDb } from '../infra/supabase/operationalCloudService';
 
 test('createChampionship generates one round per abstract match from generateTournamentSchedule, each with a real date', () => {
   const result = createChampionship({
@@ -259,6 +260,38 @@ test('materializeRound builds a Session already active with its match scheduled,
   if (!result.ok) return;
   assert.equal(result.value.session.status, 'active');
   assert.equal(result.value.game.status, 'scheduled');
+});
+
+test('materializeRound populates setTargets and match rule fields in game.metadata', () => {
+  const round = championshipRound();
+  const teamA = championshipTeam({ id: 'champ-team-1' });
+  const teamB = championshipTeam({ id: 'champ-team-2', name: 'Time B', playerIds: ['p3', 'p4'] });
+
+  const result = materializeRound(round, [teamA, teamB], 'community-1', '2026-08-04T00:00:00.000Z');
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  const { game } = result.value;
+  assert.deepEqual(game.setTargets, [15]);
+  assert.equal(game.metadata?.tieBreakMethod, 'direct_3');
+  assert.equal(game.metadata?.maxPoints, 15);
+  assert.equal(game.metadata?.hardPointCap, null);
+});
+
+test('mapDbToGame(mapGameToDb(...)) preserves setTargets and match rule metadata', () => {
+  const round = championshipRound();
+  const teamA = championshipTeam({ id: 'champ-team-1' });
+  const teamB = championshipTeam({ id: 'champ-team-2', name: 'Time B', playerIds: ['p3', 'p4'] });
+
+  const result = materializeRound(round, [teamA, teamB], 'community-1', '2026-08-04T00:00:00.000Z');
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+
+  const roundTripped = mapDbToGame(mapGameToDb(result.value.game, 'owner-1', 'comm-1'));
+  assert.deepEqual(roundTripped.setTargets, [15]);
+  assert.equal(roundTripped.metadata?.tieBreakMethod, 'direct_3');
+  assert.equal(roundTripped.metadata?.maxPoints, 15);
+  assert.equal(roundTripped.metadata?.hardPointCap, null);
 });
 
 // ─── round play status and session opening ────────────────────────────────

@@ -315,4 +315,99 @@ describe('useLiveSession multi-set and tournament scheduling', () => {
     expect(result.current.games.find((g) => g.id === 'g1')?.status).toBe('paused');
     expect(result.current.games.find((g) => g.id === 'g2')?.status).toBe('active');
   });
+
+  it('avalia direct_3 em metadata mesmo quando activeSession.config é undefined', () => {
+    const { result } = renderHook(() =>
+      useHarness(
+        buildFixture(
+          { config: undefined },
+          {
+            scoreA: 16,
+            scoreB: 16,
+            setTargets: [15],
+            metadata: {
+              tieBreakMethod: 'direct_3',
+              maxPoints: 15,
+              hardPointCap: null,
+            },
+          },
+        ),
+      ),
+    );
+
+    act(() => {
+      result.current.live.registerPoint('team-a');
+    });
+
+    expect(result.current.games[0]).toMatchObject({
+      scoreA: 17,
+      scoreB: 16,
+      status: 'finished',
+      winnerTeamId: 'team-a',
+      finishReason: 'auto',
+    });
+  });
+
+  it('avalia set multi-set com regras em metadata mesmo quando activeSession.config é undefined', () => {
+    const { result } = renderHook(() =>
+      useHarness(
+        buildFixture(
+          { config: undefined },
+          {
+            scoreA: 13,
+            scoreB: 13,
+            setTargets: [12, 12, 7],
+            sets: [],
+            metadata: {
+              tieBreakMethod: 'direct_3',
+              maxPoints: 12,
+              hardPointCap: null,
+            },
+          },
+        ),
+      ),
+    );
+
+    act(() => {
+      result.current.live.registerPoint('team-a');
+    });
+
+    expect(result.current.games[0]).toMatchObject({
+      scoreA: 0,
+      scoreB: 0,
+      sets: [{ scoreA: 14, scoreB: 13 }],
+      status: 'active',
+    });
+  });
+
+  it('registerWalkover usa maxPoints de game.metadata quando activeSession.config é undefined', () => {
+    const { result } = renderHook(() =>
+      useHarness(
+        buildFixture(
+          { config: undefined },
+          {
+            status: 'scheduled',
+            metadata: {
+              tieBreakMethod: 'direct_3',
+              maxPoints: 21,
+              hardPointCap: null,
+            },
+          },
+        ),
+      ),
+    );
+
+    act(() => {
+      result.current.live.registerWalkover('g1', 'team-a');
+    });
+
+    expect(result.current.games[0]).toMatchObject({
+      status: 'walkover',
+      scoreA: 21,
+      scoreB: 0,
+      winnerTeamId: 'team-a',
+      loserTeamId: 'team-b',
+      finishReason: 'walkover',
+    });
+  });
 });

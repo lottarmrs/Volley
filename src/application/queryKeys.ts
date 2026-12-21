@@ -3,6 +3,7 @@ export const queryKeys = {
   atletas: (userId: string) => ['atletas', userId] as const,
   regras: (userId: string) => ['regras', userId] as const,
   peladas: (userId: string) => ['peladas', userId] as const,
+  ligas: (userId: string) => ['ligas', userId] as const,
   membros: (communityCloudId: string) => ['comunidade', communityCloudId, 'membros'] as const,
   conviteAtleta: (token: string, userId: string | null) =>
     ['convite-atleta', token, userId] as const,

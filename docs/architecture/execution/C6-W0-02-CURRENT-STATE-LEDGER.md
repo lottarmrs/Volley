@@ -50,8 +50,10 @@ Inventoried entities: **31**.
 # 2. Entities with no remaining reader or writer
 
 - `self evaluations` — Descontinuada em 2026-09-28 (spec ficha-do-atleta); a tabela self_evaluations fica sem escrita.
+- `active session pointer` — useSessions.ts no longer reads or writes activeSession (Part 6); kept in STORAGE_KEYS only for accountStorageCleanup.ts and legacy migrations.ts.
 - `best divisions cache` — Read only by the migration importer; no production writer. N2.22 lists legacy best-division mirrors as RETIRE. Removal candidate with zero live readers.
 - `selected division index` — Dead key: no reader or writer anywhere in src, including the migration importer. Only the clearLocalDomainCache sweep touches it. Strongest W14 removal candidate.
+- `last session config` — No live writer remains in AppShell.tsx; kept in STORAGE_KEYS for accountStorageCleanup.ts and legacy migrations.ts.
 - `sync issue ledger` — syncIssueLedger.ts was retired along with syncService.ts in Part 5 (2026-12-21); only the STORAGE_KEYS.syncIssueLedger constant remains frozen under AF-FREEZE-007 until final localStorage cleanup.
 
 # 3. Inventory
@@ -66,8 +68,8 @@ Inventoried entities: **31**.
 | Cloud table / RPC | `communities`<br>`rpc:set_community_visibility`<br>`rpc:search_public_communities` |
 | Legacy writers | `infra/supabase/communityCloudService.ts`<br>`hooks/useCommunities.ts` |
 | Legacy readers | `hooks/useCommunities.ts`<br>`application/localCommunityUseCases.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [comunidades, userId] and useCommunityRealtime; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [comunidades, userId] and useCommunityRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | Parent of nearly everything: 29 child FKs cascade from communities(id). |
 | Target owner | `N2.03-communities` |
@@ -87,8 +89,8 @@ Community delete cascades to sessions, games, point_events, reports, championshi
 | Cloud table / RPC | `players`<br>`rpc:find_player_by_username` |
 | Legacy writers | `infra/supabase/playerCloudService.ts`<br>`hooks/usePlayers.ts` |
 | Legacy readers | `hooks/usePlayers.ts`<br>`application/localPlayerUseCases.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [atletas, userId] and useCommunityRealtime; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [atletas, userId] and useCommunityRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | players(id) cascades to evaluations, self_evaluations, avatar proposals, claim codes, career_events; restrict from identity claims/aliases. |
 | Target owner | `N2.02-identity-players` |
@@ -108,8 +110,8 @@ Player is the sports identity and must stay distinct from User and Participant (
 | Cloud table / RPC | `community_rules` |
 | Legacy writers | `infra/supabase/communityRulesCloudService.ts`<br>`hooks/useCommunityRules.ts` |
 | Legacy readers | `hooks/useCommunityRules.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [regras, userId] and useCommunityRealtime; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [regras, userId] and useCommunityRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | community_rules -> communities(id) cascade. |
 | Target owner | `N2.03-communities` |
@@ -129,8 +131,8 @@ Community defaults must never rewrite existing Session history (GINV-COM-003).
 | Cloud table / RPC | `whatsapp_list_templates` |
 | Legacy writers | `infra/supabase/whatsappTemplateCloudService.ts`<br>`hooks/useWhatsAppListTemplates.ts` |
 | Legacy readers | `hooks/useWhatsAppListTemplates.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | whatsapp_list_templates -> communities(id) cascade. |
 | Target owner | `N2.10-notifications` |
@@ -148,8 +150,8 @@ Community defaults must never rewrite existing Session history (GINV-COM-003).
 | Cloud table / RPC | `championships` |
 | Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts`<br>`logic/tournament.ts` |
-| Current authority | Online via TanStack Query [ligas, userId] and championshipWrites; localStorage only offline/without account. |
-| Current merge | Server-authoritative in online mode; local state only without account. |
+| Current authority | 100% online via TanStack Query [ligas, userId], championshipWrites and useChampionshipRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | championships -> communities(id) cascade. |
 | Target owner | `N2.08-competitions` |
@@ -169,8 +171,8 @@ Retired from generic syncService in Ciclo 1; Fixture and Match must stay separat
 | Cloud table / RPC | `championship_teams`<br>`rpc:set_championship_team_court_positions` |
 | Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts`<br>`logic/tournament.ts` |
-| Current authority | Online via TanStack Query [ligas, userId] and championshipWrites; localStorage only offline/without account. |
-| Current merge | Server-authoritative in online mode; local state only without account. |
+| Current authority | 100% online via TanStack Query [ligas, userId], championshipWrites and useChampionshipRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | championship_teams -> championships(id) cascade. |
 | Target owner | `N2.08-competitions` |
@@ -190,8 +192,8 @@ Retired from generic syncService in Ciclo 1.
 | Cloud table / RPC | `championship_rounds`<br>`rpc:link_championship_round_to_session`<br>`rpc:reschedule_championship_round` |
 | Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts`<br>`logic/tournament.ts` |
-| Current authority | Online via TanStack Query [ligas, userId] and championshipWrites; localStorage only offline/without account. |
-| Current merge | Server-authoritative in online mode; local state only without account. |
+| Current authority | 100% online via TanStack Query [ligas, userId], championshipWrites and useChampionshipRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | championship_rounds -> championships(id) cascade, championship_teams(id) cascade, sessions(id) set null. |
 | Target owner | `N2.08-competitions` |
@@ -211,8 +213,8 @@ Retired from generic syncService in Ciclo 1. ChampionshipRound is the current st
 | Cloud table / RPC | `sessions`<br>`rpc:claim_session_ownership`<br>`rpc:transfer_session_ownership` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `hooks/useSessions.ts`<br>`application/sessionLifecycleUseCases.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [peladas, userId], sessionWrites and semantic target commands; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [peladas, userId], sessionWrites and semantic target commands; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | sessions -> communities(id) cascade; parent of teams/games/point_events/reports (cascade). |
 | Target owner | `N2.04-sessions` |
@@ -232,8 +234,8 @@ Carries legacy selectedPlayerIds/teamIds ID arrays (AF-TRANS-002, GINV-DATA-003)
 | Cloud table / RPC | `teams` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `hooks/useSessions.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [peladas, userId] and sessionWrites; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | teams -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.06-team-formation` |
@@ -253,8 +255,8 @@ Target replaces ad hoc Team lists with TeamDraw bound to a RosterRevision (GINV-
 | Cloud table / RPC | `games` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useLiveSession.ts` |
 | Legacy readers | `hooks/useSessions.ts`<br>`hooks/useLiveSession.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites with mutable score on the row; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [peladas, userId] and sessionWrites with mutable score on the row; zero domain localStorage persistence and zero offline score queue (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | games -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.07-live-match` |
@@ -274,8 +276,8 @@ Mutable Game score plus LWW is the exact pattern GINV-MATCH-002/003 forbid; targ
 | Cloud table / RPC | `point_events` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useLiveSession.ts` |
 | Legacy readers | `hooks/useLiveSession.ts`<br>`logic/reports.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; scoring locks offline with an account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [peladas, userId] and sessionWrites; scoring locks offline and the legacy offline scoreQueue was retired (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | point_events -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.07-live-match` |
@@ -295,8 +297,8 @@ Closest current analogue of MatchEvent. N2.22 requires a dedicated reconciliatio
 | Cloud table / RPC | `game_reports` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `logic/reports.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [peladas, userId] and sessionWrites; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | game_reports -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.09-history-statistics` |
@@ -316,8 +318,8 @@ Reports are separate from factual statistics and from subjective evaluations (GI
 | Cloud table / RPC | `session_reports` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `logic/reports.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [peladas, userId] and sessionWrites; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | session_reports -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.09-history-statistics` |
@@ -335,8 +337,8 @@ Reports are separate from factual statistics and from subjective evaluations (GI
 | Cloud table / RPC | `community_presence` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useCommunityPresence.ts` |
 | Legacy readers | `hooks/useCommunityPresence.ts`<br>`logic/communityPresence.ts`<br>`logic/migrations.ts` |
-| Current authority | Online via TanStack Query [presenca, userId], presenceWrites and useCommunityRealtime; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [presenca, userId], presenceWrites and useCommunityRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | community_presence -> communities(id) cascade. |
 | Target owner | `N2.05-registration` |
@@ -356,8 +358,8 @@ Current stand-in for Registration. Target Registration is server-authoritative w
 | Cloud table / RPC | `whatsapp_list_drafts` |
 | Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useWhatsAppListTemplates.ts` |
 | Legacy readers | `hooks/useWhatsAppListTemplates.ts`<br>`logic/whatsappList.ts` |
-| Current authority | Online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; localStorage only without account. |
-| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
+| Current authority | 100% online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | whatsapp_list_drafts -> communities(id) cascade. |
 | Target owner | `N2.10-notifications` |
@@ -501,16 +503,18 @@ Target requires MediaAsset identity rather than a URL, and raw upload stays priv
 | Payload key | — |
 | Local storage key | `activeSession` |
 | Cloud table / RPC | — |
-| Legacy writers | `hooks/useSessions.ts` |
-| Legacy readers | `hooks/useSessions.ts`<br>`logic/migrations.ts` |
-| Current authority | Local device only. |
+| Legacy writers | — |
+| Legacy readers | `logic/migrations.ts` |
+| Current authority | Retired from useSessions.ts in Part 6; key stays in STORAGE_KEYS for one-time legacy cleanup and migration import. |
 | Current merge | None. |
 | Lifecycle fields | — |
 | FK / delete | n/a |
 | Target owner | `N2.04-sessions` |
 | Target wave | `W12` |
-| Migration class | `MOVE_TO_INDEXEDDB` |
-| Remaining surfaces | `app/AppShell.tsx` |
+| Migration class | `RETIRE` |
+| Remaining surfaces | — |
+
+useSessions.ts no longer reads or writes activeSession (Part 6); kept in STORAGE_KEYS only for accountStorageCleanup.ts and legacy migrations.ts.
 
 ## session draft
 
@@ -583,9 +587,9 @@ Dead key: no reader or writer anywhere in src, including the migration importer.
 | Payload key | — |
 | Local storage key | `lastSelectedPlayerIds` |
 | Cloud table / RPC | — |
-| Legacy writers | `app/AppShell.tsx`<br>`hooks/useSessionWizard.ts` |
+| Legacy writers | — |
 | Legacy readers | `hooks/useSessionWizard.ts`<br>`logic/migrations.ts` |
-| Current authority | Local device only. |
+| Current authority | Local device convenience read only; no live writer remains. |
 | Current merge | None. |
 | Lifecycle fields | — |
 | FK / delete | n/a |
@@ -604,16 +608,18 @@ An ID array used as convenience state; must not become canonical roster authorit
 | Payload key | — |
 | Local storage key | `lastSessionConfig` |
 | Cloud table / RPC | — |
-| Legacy writers | `app/AppShell.tsx` |
+| Legacy writers | — |
 | Legacy readers | `logic/migrations.ts` |
-| Current authority | Local device only. |
+| Current authority | Legacy migration importer only; no live writer remains. |
 | Current merge | None. |
 | Lifecycle fields | — |
 | FK / delete | n/a |
 | Target owner | `N2.04-sessions` |
 | Target wave | `W12` |
-| Migration class | `MOVE_TO_INDEXEDDB` |
+| Migration class | `RETIRE` |
 | Remaining surfaces | `components/session/SessionWizard.tsx` |
+
+No live writer remains in AppShell.tsx; kept in STORAGE_KEYS for accountStorageCleanup.ts and legacy migrations.ts.
 
 ## championship requests
 
@@ -625,8 +631,8 @@ An ID array used as convenience state; must not become canonical roster authorit
 | Cloud table / RPC | `championship_requests`<br>`rpc:create_championship_request`<br>`rpc:respond_championship_request`<br>`rpc:decide_championship_request` |
 | Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts` |
-| Current authority | Online via TanStack Query [ligas, userId] and SECURITY DEFINER RPCs; localStorage only offline/without account. |
-| Current merge | Server-authoritative in online mode; local state only without account. |
+| Current authority | 100% online via TanStack Query [ligas, userId] and SECURITY DEFINER RPCs; zero domain localStorage persistence (Part 6). |
+| Current merge | 100% online and server-authoritative via Supabase + TanStack Query + Realtime; no domain localStorage fallback and no offline score queue (Part 6, 2026-12-21). |
 | Lifecycle fields | `status`<br>`created_at`<br>`updated_at` |
 | FK / delete | championship_requests -> championships(id) cascade, championship_teams(id) cascade, championship_rounds(id) cascade. |
 | Target owner | `N2.08-competitions` |
@@ -634,7 +640,7 @@ An ID array used as convenience state; must not become canonical roster authorit
 | Migration class | `MIGRATE_TO_TARGET_MODEL` |
 | Remaining surfaces | `components/championship/ChampionshipDetailView.tsx` |
 
-Migrated online in Ciclo 1 via RPCs (ADR-OFF-004); localStorage remains only for unauthenticated local mode.
+Migrated online in Part 4 via RPCs (ADR-OFF-004); localStorage fallback removed in Part 6 (2026-12-21).
 
 ## sync issue ledger
 

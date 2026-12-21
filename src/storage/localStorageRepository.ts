@@ -105,13 +105,12 @@ export function validateCacheOwner(currentUserId: string, cacheOwnerId: string |
 }
 
 /**
- * Apaga todo o cache de dominio da conta anterior. Chamado quando o dono do cache
- * nao e o usuario atual: a nuvem e autoritativa, entao o local vai fora antes de
- * aplicar o resultado baixado.
+ * Apaga todo o cache de dominio da conta anterior gravado por versoes antigas do app.
+ * Chamado na troca de conta ou limpeza legada: o Supabase e a unica fonte de verdade.
  *
- * `vpg_players_schema_version` e preservado de proposito — os dados que chegam da
- * nuvem ja estao na versao corrente, e apagar a marca faria `usePlayers` re-rodar
- * as migracoes de escala sobre dados que nao precisam delas.
+ * `vpg_players_schema_version` fica fora de `STORAGE_KEYS` e e preservado apenas como
+ * metadado legado de versoes anteriores (`usePlayers` agora e 100% online via TanStack
+ * Query e nao executa mais migracoes de escala em `localStorage`).
  */
 export function clearLocalDomainCache() {
   try {

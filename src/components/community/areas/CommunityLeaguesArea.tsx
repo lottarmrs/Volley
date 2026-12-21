@@ -89,11 +89,11 @@ export function CommunityLeaguesArea({
   championshipTeams: ChampionshipTeam[];
   championshipRounds: ChampionshipRound[];
   canManage: boolean;
-  onCreateChampionship: (input: CreateChampionshipInput) => AppResult<unknown>;
+  onCreateChampionship: (input: CreateChampionshipInput) => Promise<AppResult<unknown>>;
   onMaterializeRound: (roundId: string) => Promise<AppResult<{ sessionId: string }>>;
   onDeleteChampionship: (championshipId: string) => void;
-  onRescheduleRound: (roundId: string, scheduledDate: string) => AppResult<unknown>;
-  onSetRoundSkipped: (roundId: string, skipped: boolean) => AppResult<unknown>;
+  onRescheduleRound: (roundId: string, scheduledDate: string) => Promise<AppResult<unknown>>;
+  onSetRoundSkipped: (roundId: string, skipped: boolean) => Promise<AppResult<unknown>>;
   onUpdateChampionshipRecurrence: (
     championshipId: string,
     recurrenceRule: Championship['recurrenceRule'],
@@ -184,7 +184,7 @@ export function CommunityLeaguesArea({
     );
   };
 
-  const submitChampionship = (event: React.FormEvent) => {
+  const submitChampionship = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormMessage(null);
     if (!name.trim() || !startDate || !time || daysOfWeek.length === 0) {
@@ -196,7 +196,7 @@ export function CommunityLeaguesArea({
       return;
     }
 
-    const result = onCreateChampionship({
+    const result = await onCreateChampionship({
       communityId: community.id,
       name: name.trim(),
       format,
@@ -279,7 +279,10 @@ export function CommunityLeaguesArea({
       )}
 
       {showCreateForm && (
-        <form className="card card-border bg-base-200" onSubmit={submitChampionship}>
+        <form
+          className="card card-border bg-base-200"
+          onSubmit={(event) => void submitChampionship(event)}
+        >
           <div className="card-body gap-5">
             <div>
               <h4 className="card-title text-base uppercase">Nova liga</h4>
@@ -552,8 +555,11 @@ export function CommunityLeaguesArea({
                                   aria-label={`Data da rodada ${round.round}`}
                                   value={round.scheduledDate.slice(0, 16)}
                                   disabled={!canManage}
-                                  onChange={(event) => {
-                                    const result = onRescheduleRound(round.id, event.target.value);
+                                  onChange={async (event) => {
+                                    const result = await onRescheduleRound(
+                                      round.id,
+                                      event.target.value,
+                                    );
                                     if (result.ok === false) {
                                       setRoundMessage({
                                         kind: 'error',
@@ -572,8 +578,11 @@ export function CommunityLeaguesArea({
                                   type="button"
                                   className="btn btn-ghost btn-xs"
                                   disabled={!canManage}
-                                  onClick={() => {
-                                    const result = onSetRoundSkipped(round.id, !round.skipped);
+                                  onClick={async () => {
+                                    const result = await onSetRoundSkipped(
+                                      round.id,
+                                      !round.skipped,
+                                    );
                                     if (result.ok === false) {
                                       setRoundMessage({
                                         kind: 'error',

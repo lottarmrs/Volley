@@ -47,7 +47,11 @@ run this way — a 32px touch target in the athlete filters, and its own incompl
 
 ## Architecture
 
-Local-first React 19 + Vite 6 app. Optional Supabase sync (disabled by default; requires `.env`). All data persists to `localStorage` unless cloud sync is configured.
+100% online React 19 + Vite 6 app backed by Supabase (PostgreSQL + Realtime) via TanStack Query.
+There is no local-only domain fallback, no legacy `syncService`, no offline `scoreQueue`, and no
+`.json` local backup import/export. `localStorage` holds only UI preferences (such as
+`activeCommunityId` and `dismissedHints`) plus one-time legacy cleanup on login
+(`accountStorageCleanup.ts`).
 
 ### Vertical slice structure (enforced via `tsconfig.json` + `vite.config.ts` path aliases)
 
@@ -71,9 +75,9 @@ Local-first React 19 + Vite 6 app. Optional Supabase sync (disabled by default; 
 
 ### Entry flow
 
-`src/main.tsx` → BrowserRouter → AuthSessionProvider → AppRouter → AuthGuard → `App.tsx` (legacy monolithic shell, currently being refactored into routed views).
+`src/main.tsx` → BrowserRouter → AuthSessionProvider → AppRouter → AuthGuard → `AppShell` (`src/app/AppShell.tsx`) and routed views under `src/app/routes/`.
 
-`App.tsx` is the primary state orchestrator — it wires hooks (`usePlayers`, `useSessions`, etc.), cloud sync, and navigation, then renders the current module via `renderActiveContent()`. Application use cases in `src/application/` are pure functions that domain logic/state changes flow through (they return `{ ok, value }` or `{ ok: false, ... }` results — see `appResult.ts`).
+Application use cases in `src/application/` are pure functions that domain logic/state changes flow through (they return `{ ok, value }` or `{ ok: false, ... }` results — see `appResult.ts`).
 
 ### Team balancer
 
@@ -81,7 +85,9 @@ The balancing algorithm runs in a Web Worker: `src/logic/balancer.worker.ts`. Me
 
 ## Supabase
 
-Optional. Without `.env`, app runs in local mode (console warning, cloud features disabled).
+Required for domain data. All authenticated app routes require login and read/write straight to
+Supabase; without `.env` or a session, cloud-backed domain actions are unavailable and there is no
+local domain persistence.
 
 ### Migrations
 
@@ -93,37 +99,21 @@ Sensitive membership mutations use RPCs (`set_community_member_role`, `remove_co
 
 `src/infra/supabase/` has individual cloud services per entity (accountCloudService, careerCloudService, championshipCloudService, communityCloudService, etc.). `authClient.ts` provides the shared Supabase client and auth methods. The legacy `syncService.ts` orchestrator was retired in Part 5 (2026-12-21).
 
-### Online data layer (replacing sync, since 2026-09-30)
+### Online data layer (100% online since Part 6, 2026-12-21)
 
-With an account, communities, roster, members and rules are read and written straight to Supabase
-through TanStack Query (`src/app/queryClient.ts`, keys in `src/application/queryKeys.ts`, reads in
-`src/application/communityDataQueries.ts`, shared hook `src/hooks/useOnlineList.ts`). Writes are
-optimistic and roll back on refusal; offline means the write does not happen
-(`src/application/onlineErrors.ts`). `useCommunityRealtime` subscribes to the open community and
-only invalidates queries — the payload never reaches the UI (ADR-RT-001). Without an account the
-same hooks keep using `localStorage`. Part 4 (2026-12-21) put Ligas
-(`['ligas', userId]`, `src/application/championshipDataQueries.ts`,
-`src/application/championshipWrites.ts`, `src/hooks/useChampionshipRealtime.ts`,
-`championship_requests`) online as well. Part 5 (2026-12-21) migrated `community_presence`
-(`['presenca', userId]`, `src/application/presenceDataQueries.ts`,
-`src/application/presenceWrites.ts`) and WhatsApp templates/drafts (`['whatsapp', userId]`,
-`src/application/whatsappDataQueries.ts`, `src/application/whatsappWrites.ts`) to TanStack Query
-and `useCommunityRealtime`, and retired `syncService.ts` and `useCloudSync.ts` completely
-(`AF-FREEZE-001` baseline = `{}`).
+All 7 domain hooks (`useCommunities`, `usePlayers`, `useCommunityRules`, `useSessions`,
+`useChampionships`, `useCommunityPresence`, `useWhatsAppListTemplates`) read and write exclusively
+to Supabase through TanStack Query (`src/app/queryClient.ts`, keys in `src/application/queryKeys.ts`)
+and Realtime invalidation (`useCommunityRealtime`, `useChampionshipRealtime`, `useSessionRealtime`
+— payloads never reach the UI, ADR-RT-001). Writes are optimistic where applicable and roll back on
+refusal; offline means the write does not happen (`src/application/onlineErrors.ts`).
 
-Part 2 (2026-09-30) put sessions ("peladas"), teams, games, points and reports online the same
-way: one query `['peladas', userId]` holding a `SessionBundle` (`src/application/sessionDataQueries.ts`),
-the `set*` setters of `useSessions` diff against the cache and write
-(`src/application/sessionWrites.ts`), serialized by a write chain; `useSessionRealtime` and the
-community bridge only invalidate. **A target-model session root never takes a direct update** —
-it changes through commands (`create_target_session`, `freeze_target_session_rules_snapshot`,
-`schedule/start/finish/cancel_target_session`, `set_target_session_details`), mapped from status
-transitions by `targetStepFor`. Organizers write teams, games, point events and reports directly
-(policies in `20260930170000_peladas_servidor.sql`). With an account, scoring needs a connection:
-the live screen locks with a banner when offline (`scoringLock.ts`); the offline queue is part 3.
-The flow: mark (`MarkPeladaRoute`, list opens with it) → pelada screen with the next step
-(`peladaNextStep.ts`) → close list → draw from the confirmed (`CommunityDrawRoute`, its own wizard
-state and a per-pelada draft) → "Começar" writes teams, games and the session, in that order.
+- **Communities, roster, members and rules:** `src/application/communityDataQueries.ts`, `src/hooks/useOnlineList.ts`, `useCommunityRealtime`.
+- **Ligas (Part 4, 2026-12-21):** `['ligas', userId]`, `src/application/championshipDataQueries.ts`, `src/application/championshipWrites.ts`, `src/hooks/useChampionshipRealtime.ts`, `championship_requests`.
+- **Presença & WhatsApp (Part 5, 2026-12-21):** `['presenca', userId]` (`presenceDataQueries.ts` / `presenceWrites.ts`) and `['whatsapp', userId]` (`whatsappDataQueries.ts` / `whatsappWrites.ts`); `syncService.ts` and `useCloudSync.ts` retired completely (`AF-FREEZE-001` baseline = `{}`).
+- **Peladas, times, jogos, pontos e relatórios (Part 2 + Part 6):** one query `['peladas', userId]` holding a `SessionBundle` (`src/application/sessionDataQueries.ts`), diffed and written via `src/application/sessionWrites.ts` serialized by a write chain. **A target-model session root never takes a direct update** — it changes through commands (`create_target_session`, `freeze_target_session_rules_snapshot`, `schedule/start/finish/cancel_target_session`, `set_target_session_details`), mapped from status transitions by `targetStepFor`. Organizers write teams, games, point events and reports directly (policies in `20260930170000_peladas_servidor.sql`). Scoring requires a live database connection: the live screen locks mutable controls when offline (`scoringLock.ts`). The legacy offline `scoreQueue`, virtual sync conflict resolution, and `.json` local backup import/export were removed in Part 6 (`2026-12-21`).
+- **`localStorage` scope:** UI preferences only (`activeCommunityId`, `dismissedHints`) plus one-time cleanup of legacy keys (`STORAGE_KEYS`, `volley.placar.*`) on login via `accountStorageCleanup.ts`. `AF-FREEZE-007` baseline is now `{ 'src/logic/migrations.ts': 1 }`.
+- **Flow:** mark (`MarkPeladaRoute`, list opens with it) → pelada screen with the next step (`peladaNextStep.ts`) → close list → draw from the confirmed (`CommunityDrawRoute`, its own wizard state and a per-pelada draft) → "Começar" writes teams, games and the session, in that order.
 
 ### Optional data backfill
 

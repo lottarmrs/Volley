@@ -86,11 +86,11 @@ function makeInput(
     onCreateSession: () => {},
     onViewSession: () => {},
     onClearCommunityHistory: () => {},
-    onCreateChampionship: (() => ({ ok: true, value: null })) as never,
-    onMaterializeRound: (() => ({ ok: true, value: { sessionId: 's1' } })) as never,
+    onCreateChampionship: (async () => ({ ok: true, value: null })) as never,
+    onMaterializeRound: (async () => ({ ok: true, value: { sessionId: 's1' } })) as never,
     onDeleteChampionship: () => {},
-    onRescheduleRound: (() => ({ ok: true, value: null })) as never,
-    onSetRoundSkipped: (() => ({ ok: true, value: null })) as never,
+    onRescheduleRound: (async () => ({ ok: true, value: null })) as never,
+    onSetRoundSkipped: (async () => ({ ok: true, value: null })) as never,
     onUpdateChampionshipRecurrence: (() => ({ ok: true, value: null })) as never,
     ...overrides,
   };
@@ -194,7 +194,7 @@ test('createChampionship (AppResult) chama callback e ignora retorno', async () 
   const onCreateChampionship = spy() as unknown as Spy;
   const c = buildCommunitiesViewContract(
     makeInput({
-      onCreateChampionship: (() => {
+      onCreateChampionship: (async () => {
         onCreateChampionship.fn();
         return { ok: true, value: null };
       }) as never,
@@ -209,7 +209,7 @@ test('materializeRound (AppResult<{sessionId}>) delega e ignora retorno', async 
   const onMaterializeRound = spy() as unknown as Spy;
   const c = buildCommunitiesViewContract(
     makeInput({
-      onMaterializeRound: (() => {
+      onMaterializeRound: (async () => {
         onMaterializeRound.fn();
         return { ok: true, value: { sessionId: 's1' } };
       }) as never,

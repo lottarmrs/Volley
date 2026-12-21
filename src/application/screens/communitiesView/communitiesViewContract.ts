@@ -52,11 +52,11 @@ export interface CommunitiesViewContractInput {
   onCreateSession: (community: Community, playerIds: string[], rules: CommunityRules) => void;
   onViewSession: (sessionId: string) => void;
   onClearCommunityHistory: (communityId: string) => void;
-  onCreateChampionship: (input: CreateChampionshipInput) => AppResult<unknown>;
+  onCreateChampionship: (input: CreateChampionshipInput) => Promise<AppResult<unknown>>;
   onMaterializeRound: (roundId: string) => Promise<AppResult<{ sessionId: string }>>;
   onDeleteChampionship: (championshipId: string) => void;
-  onRescheduleRound: (roundId: string, scheduledDate: string) => AppResult<unknown>;
-  onSetRoundSkipped: (roundId: string, skipped: boolean) => AppResult<unknown>;
+  onRescheduleRound: (roundId: string, scheduledDate: string) => Promise<AppResult<unknown>>;
+  onSetRoundSkipped: (roundId: string, skipped: boolean) => Promise<AppResult<unknown>>;
   onUpdateChampionshipRecurrence: (
     championshipId: string,
     recurrenceRule: Championship['recurrenceRule'],
@@ -125,7 +125,7 @@ export function buildCommunitiesViewContract(
         input.onClearCommunityHistory(intent.communityId);
         return;
       case 'createChampionship':
-        input.onCreateChampionship(intent.input);
+        await input.onCreateChampionship(intent.input);
         return;
       case 'materializeRound':
         await input.onMaterializeRound(intent.roundId);
@@ -134,10 +134,10 @@ export function buildCommunitiesViewContract(
         input.onDeleteChampionship(intent.championshipId);
         return;
       case 'rescheduleRound':
-        input.onRescheduleRound(intent.roundId, intent.scheduledDate);
+        await input.onRescheduleRound(intent.roundId, intent.scheduledDate);
         return;
       case 'setRoundSkipped':
-        input.onSetRoundSkipped(intent.roundId, intent.skipped);
+        await input.onSetRoundSkipped(intent.roundId, intent.skipped);
         return;
       case 'updateChampionshipRecurrence':
         input.onUpdateChampionshipRecurrence(intent.championshipId, intent.recurrenceRule);

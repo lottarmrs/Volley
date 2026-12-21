@@ -290,11 +290,11 @@ export function Bancada() {
             championshipTeams={TIMES_DA_LIGA}
             championshipRounds={RODADAS}
             canManage
-            onCreateChampionship={() => appOk(null)}
+            onCreateChampionship={async () => appOk(null)}
             onMaterializeRound={async () => appOk({ sessionId: 's1' })}
             onDeleteChampionship={nada}
-            onRescheduleRound={() => appOk(null)}
-            onSetRoundSkipped={() => appOk(null)}
+            onRescheduleRound={async () => appOk(null)}
+            onSetRoundSkipped={async () => appOk(null)}
             onUpdateChampionshipRecurrence={() => appOk(null)}
           />
         </Bloco>

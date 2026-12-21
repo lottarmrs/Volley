@@ -72,10 +72,10 @@ export interface CommunitiesViewModel {
   // dispatch eh async (Promise<void>) e ignora o retorno, entao sigam pelo Model.
   addCommunity: (input: Partial<Community>) => Community;
   updateCommunity: (communityId: string, patch: Partial<Community>, allowed?: boolean) => boolean;
-  createChampionship: (input: CreateChampionshipInput) => AppResult<unknown>;
+  createChampionship: (input: CreateChampionshipInput) => Promise<AppResult<unknown>>;
   materializeRound: (roundId: string) => Promise<AppResult<{ sessionId: string }>>;
-  rescheduleRound: (roundId: string, scheduledDate: string) => AppResult<unknown>;
-  setRoundSkipped: (roundId: string, skipped: boolean) => AppResult<unknown>;
+  rescheduleRound: (roundId: string, scheduledDate: string) => Promise<AppResult<unknown>>;
+  setRoundSkipped: (roundId: string, skipped: boolean) => Promise<AppResult<unknown>>;
   updateChampionshipRecurrence: (
     championshipId: string,
     recurrenceRule: Championship['recurrenceRule'],

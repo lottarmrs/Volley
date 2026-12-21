@@ -119,8 +119,6 @@ export const legacyExpansionRules: readonly LegacyExpansionRule[] = [
     rationale:
       'GINV-AUTH-002 / ADR-OFF-006: shared critical state is server-authoritative and localStorage is limited to small preferences. Structured local state moves to IndexedDB in C6 W12.',
     baseline: {
-      'src/app/AppRouter.spec.tsx': 7,
-      'src/hooks/usePlayers.ts': 4,
       'src/logic/migrations.ts': 1,
     },
   },

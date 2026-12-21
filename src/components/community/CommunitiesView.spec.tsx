@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { appOk } from '../../application/appResult';
+import { appOk, productError } from '../../application/appResult';
 import { makeGame, makePlayer, makeTeam } from '../../test/fixtures';
 import type { Championship, ChampionshipRound, ChampionshipTeam, Community } from '../../types';
 import { CommunityLeaguesArea } from './areas/CommunityLeaguesArea';
@@ -83,11 +83,11 @@ function renderTab(overrides: Partial<ComponentProps<typeof CommunityLeaguesArea
         championshipTeams={[]}
         championshipRounds={[]}
         canManage
-        onCreateChampionship={() => appOk(undefined)}
-        onMaterializeRound={() => appOk({ sessionId: 'session-new' })}
+        onCreateChampionship={async () => appOk(undefined)}
+        onMaterializeRound={async () => appOk({ sessionId: 'session-new' })}
         onDeleteChampionship={() => {}}
-        onRescheduleRound={() => appOk(undefined)}
-        onSetRoundSkipped={() => appOk(undefined)}
+        onRescheduleRound={async () => appOk(undefined)}
+        onSetRoundSkipped={async () => appOk(undefined)}
         onUpdateChampionshipRecurrence={() => appOk(undefined)}
         {...overrides}
       />
@@ -128,8 +128,8 @@ describe('CommunityLeaguesArea', () => {
     expect(within(standings).getByText('3')).toBeTruthy();
   });
 
-  it('submits the creation form with recurrence and assigned rosters', () => {
-    const onCreateChampionship = vi.fn(() => appOk(undefined));
+  it('submits the creation form with recurrence and assigned rosters', async () => {
+    const onCreateChampionship = vi.fn(async () => appOk(undefined));
     renderTab({ onCreateChampionship });
 
     fireEvent.click(screen.getByRole('button', { name: 'Criar liga' }));
@@ -169,6 +169,7 @@ describe('CommunityLeaguesArea', () => {
         { id: expect.any(String), name: 'Azul', playerIds: ['p3', 'p4'] },
       ],
     });
+    expect(await screen.findByText('Liga criada e calendário gerado.')).toBeTruthy();
   });
 
   it('materializes an unmaterialized round through the supplied command', async () => {
@@ -184,5 +185,31 @@ describe('CommunityLeaguesArea', () => {
 
     expect(onMaterializeRound).toHaveBeenCalledWith('round-1');
     expect(await screen.findByText('Rodada 1 virou pelada.')).toBeTruthy();
+  });
+
+  it('reschedules and skips rounds through async online handlers and surfaces errors', async () => {
+    const onRescheduleRound = vi.fn(async () =>
+      productError('invalid_input', 'Data inválida para a rodada.'),
+    );
+    const onSetRoundSkipped = vi.fn(async () =>
+      productError('cloud_unavailable', 'Sem conexão para pular rodada.'),
+    );
+    renderTab({
+      championships: [championship],
+      championshipTeams,
+      championshipRounds: [{ ...championshipRounds[0], sessionId: undefined }],
+      onRescheduleRound,
+      onSetRoundSkipped,
+    });
+
+    fireEvent.change(screen.getByLabelText('Data da rodada 1'), {
+      target: { value: '2026-08-11T20:00' },
+    });
+    expect(onRescheduleRound).toHaveBeenCalledWith('round-1', '2026-08-11T20:00');
+    expect(await screen.findByText('Data inválida para a rodada.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pular' }));
+    expect(onSetRoundSkipped).toHaveBeenCalledWith('round-1', true);
+    expect(await screen.findByText('Sem conexão para pular rodada.')).toBeTruthy();
   });
 });

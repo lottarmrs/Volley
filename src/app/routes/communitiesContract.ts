@@ -66,11 +66,11 @@ export function useCommunitiesContract(input: {
     onClearCommunityHistory: (communityId) => {
       sess.setSessions((prev) => applyCommunityHistoryClear(prev, communityId));
     },
-    onCreateChampionship: championships.create,
+    onCreateChampionship: championships.createOnline,
     onMaterializeRound: shell.materializeChampionshipRound,
     onDeleteChampionship: shell.deleteChampionshipAggregate,
-    onRescheduleRound: championships.rescheduleRound,
-    onSetRoundSkipped: championships.setRoundSkipped,
+    onRescheduleRound: championships.rescheduleRoundOnline,
+    onSetRoundSkipped: championships.setRoundSkippedOnline,
     onUpdateChampionshipRecurrence: championships.updateRecurrence,
     onLinkedCloudPlayer: (player, communityId) => {
       play.linkCloudPlayer(player, communityId);

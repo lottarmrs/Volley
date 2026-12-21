@@ -204,6 +204,17 @@ describe('UserProfileView', () => {
     expect(screen.queryByText(/Último sync/i)).toBeNull();
     expect(screen.getByText('Matheus')).toBeTruthy();
   });
+
+  it('sem email de conta exibe aviso neutro em vez de modo local', () => {
+    render(
+      <BrowserRouter>
+        <UserProfileView user={null} profile={null} player={mockPlayer} />
+      </BrowserRouter>,
+    );
+
+    expect(screen.getByText('Sem conexão com conta')).toBeTruthy();
+    expect(screen.queryByText(/modo local/i)).toBeNull();
+  });
   describe('trocar entre o leque e o perfil de atleta', () => {
     const rolar = vi.fn();
     beforeEach(() => {

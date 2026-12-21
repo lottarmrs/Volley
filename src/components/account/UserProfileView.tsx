@@ -141,7 +141,7 @@ export function UserProfileView({ user, profile, player, myCards }: UserProfileV
               <span>
                 Conta Vinculada:{' '}
                 <strong className="text-base-content">
-                  {user?.email || profile?.email || 'Modo Local (Offline)'}
+                  {user?.email || profile?.email || 'Sem conexão com conta'}
                 </strong>
               </span>
             </div>

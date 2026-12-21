@@ -39,14 +39,10 @@ import {
 import { isAppOk } from '@app/appResult';
 import { useAuth } from '../../hooks/useAuth';
 import {
-  FINISH_NEEDS_SIGNAL_MESSAGE,
+  SCORING_OFFLINE_MESSAGE,
   SCORING_READ_ONLY_MESSAGE,
-  SCORING_OFFLINE_EMPTY_MESSAGE,
-  SCORING_SENDING_MESSAGE,
-  SCORING_WAITING_MESSAGE,
   staleScoreNotice,
 } from '@app/scoringLock';
-import { pendingLabel } from '@app/scoreQueue';
 import type { ScreenContract } from '@app/screens/screenContract';
 import type { SessionActiveViewModel } from '@app/screens/sessionActiveView/sessionActiveViewModel';
 import type { SessionActiveViewIntent } from '@app/screens/sessionActiveView/sessionActiveViewIntents';
@@ -67,7 +63,6 @@ export const SessionActiveView = ({
     currentDeviceId,
     offline,
     readOnly,
-    scoreQueue: fila,
     setGames,
     setPointEvents,
     setGameReports,
@@ -252,27 +247,15 @@ export const SessionActiveView = ({
     if (ok) alert('Próxima partida copiada!');
   };
 
-  const locked = readOnly;
-  const finishLocked = readOnly || offline || !!fila?.queued;
+  const locked = readOnly || offline;
+  const finishLocked = locked;
   const offlineNotice = readOnly ? (
     <div role="status" className="alert alert-info alert-soft text-sm font-bold">
       {SCORING_READ_ONLY_MESSAGE}
     </div>
-  ) : offline || fila?.queued ? (
-    <div
-      role="status"
-      className="alert alert-warning alert-soft text-sm font-bold flex-col items-start gap-1"
-    >
-      <span>
-        {offline
-          ? (fila?.pending ?? 0) > 0
-            ? pendingLabel(fila!.pending)
-            : SCORING_OFFLINE_EMPTY_MESSAGE
-          : fila?.sending
-            ? SCORING_SENDING_MESSAGE
-            : SCORING_WAITING_MESSAGE}
-      </span>
-      <span className="font-medium">{FINISH_NEEDS_SIGNAL_MESSAGE}</span>
+  ) : offline ? (
+    <div role="status" className="alert alert-warning alert-soft text-sm font-bold">
+      {SCORING_OFFLINE_MESSAGE}
     </div>
   ) : null;
   const [agora, setAgora] = useState(() => Date.now());
@@ -298,7 +281,11 @@ export const SessionActiveView = ({
     </p>
   ) : null;
   const canScore = control.canScore && !locked;
-  const blockedReason = readOnly ? SCORING_READ_ONLY_MESSAGE : control.message;
+  const blockedReason = readOnly
+    ? SCORING_READ_ONLY_MESSAGE
+    : offline
+      ? SCORING_OFFLINE_MESSAGE
+      : control.message;
 
   if (activeSession.type === 'tournament' && tournamentStandings) {
     return (
@@ -850,7 +837,7 @@ export const SessionActiveView = ({
 
                 {finishLocked && !readOnly && (
                   <p role="status" className="text-xs font-bold text-warning">
-                    {FINISH_NEEDS_SIGNAL_MESSAGE}
+                    {SCORING_OFFLINE_MESSAGE}
                   </p>
                 )}
 

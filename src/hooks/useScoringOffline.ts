@@ -14,9 +14,10 @@ export function useScoringOffline(sess: {
     if (!online || onlineAt === firstOnlineAt.current) return;
     void refresh();
   }, [onlineAt, online, refresh]);
+  const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
   return scoringOfflineFor({
     online: sess.online,
-    connectivity: state,
+    connectivity: browserOffline ? 'offline' : state,
     lastWriteOffline: sess.status.offline,
   });
 }

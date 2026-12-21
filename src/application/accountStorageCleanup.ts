@@ -13,11 +13,27 @@ const ONLINE_KEYS = [
   STORAGE_KEYS.sessionReports,
 ];
 
+export const LEGACY_SCORE_QUEUE_PREFIX = 'volley.placar.';
+
 export function clearAccountEntitiesFromStorage(
   userId: string | null,
   remove: (key: string) => void = removeFromStorage,
+  storage: Pick<Storage, 'length' | 'key'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null,
 ): boolean {
   if (!userId) return false;
-  for (const key of ONLINE_KEYS) remove(key);
+  const targets = new Set<string>([...ONLINE_KEYS, `${LEGACY_SCORE_QUEUE_PREFIX}${userId}`]);
+  if (storage) {
+    try {
+      for (let i = 0; i < storage.length; i += 1) {
+        const key = storage.key(i);
+        if (key?.startsWith(LEGACY_SCORE_QUEUE_PREFIX)) targets.add(key);
+      }
+    } catch {
+      void 0;
+    }
+  }
+  for (const key of targets) remove(key);
   return true;
 }

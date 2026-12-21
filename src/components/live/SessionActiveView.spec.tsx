@@ -20,12 +20,7 @@ const pelada = makeSession('s1', {
 });
 const jogo = makeGame('g1', 's1', { teamAId: 'ta', teamBId: 'tb', status: 'active' });
 
-function renderPlacar(
-  offline: boolean,
-  readOnly = false,
-  pointEvents: PointEvent[] = [],
-  scoreQueue?: Parameters<typeof buildSessionActiveViewContract>[0]['scoreQueue'],
-) {
+function renderPlacar(offline: boolean, readOnly = false, pointEvents: PointEvent[] = []) {
   const noop = () => {};
   return render(
     <MemoryRouter>
@@ -40,7 +35,6 @@ function renderPlacar(
           currentDeviceId: 'aparelho',
           offline,
           readOnly,
-          scoreQueue,
           setGames: noop,
           setPointEvents: noop,
           setGameReports: noop,
@@ -53,79 +47,32 @@ function renderPlacar(
   );
 }
 
-const fila = (over: Partial<NonNullable<Parameters<typeof renderPlacar>[3]>> = {}) => ({
-  pending: 0,
-  queued: false,
-  sending: false,
-  conflict: null,
-  sendAnyway: vi.fn(),
-  discard: vi.fn(),
-  ...over,
-});
-
 describe('SessionActiveView sem sinal', () => {
-  it('marca e desfaz sem sinal, mostra quantos pontos estao guardados e trava so o encerrar', () => {
-    renderPlacar(true, false, [], fila({ pending: 4, queued: true }));
-    expect(screen.getByText('Sem sinal · 4 pontos guardados no aparelho')).toBeTruthy();
+  it('trava placar, desfazer e encerrar quando offline e mostra o aviso de sem conexao', () => {
+    renderPlacar(true, false);
+    expect(screen.getByRole('status').textContent).toBe(
+      'Sem conexão. O placar volta quando o sinal voltar.',
+    );
     expect(
-      screen.getByText('Encerre quando o sinal voltar e os pontos forem enviados.'),
-    ).toBeTruthy();
+      (screen.getByRole('button', { name: /desfazer ponto/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    for (const botao of screen.getAllByRole('button', { name: /\+1/ })) {
+      expect((botao as HTMLButtonElement).disabled).toBe(true);
+    }
+    for (const botao of screen.getAllByRole('button', { name: /encerrar pelada/i })) {
+      expect((botao as HTMLButtonElement).disabled).toBe(true);
+    }
+  });
+
+  it('com sinal, placar, desfazer e encerrar ficam liberados', () => {
+    renderPlacar(false, false);
+    expect(screen.queryByText(/sem conexão/i)).toBeNull();
     expect(
       (screen.getByRole('button', { name: /desfazer ponto/i }) as HTMLButtonElement).disabled,
     ).toBe(false);
-    for (const botao of screen.getAllByRole('button', { name: /encerrar pelada/i })) {
-      expect((botao as HTMLButtonElement).disabled).toBe(true);
+    for (const botao of screen.getAllByRole('button', { name: /\+1/ })) {
+      expect((botao as HTMLButtonElement).disabled).toBe(false);
     }
-  });
-
-  it('com sinal e fila, mostra Enviando e ainda trava o encerrar', () => {
-    renderPlacar(false, false, [], fila({ pending: 2, queued: true, sending: true }));
-    expect(screen.getByText('Enviando…')).toBeTruthy();
-    for (const botao of screen.getAllByRole('button', { name: /encerrar pelada/i })) {
-      expect((botao as HTMLButtonElement).disabled).toBe(true);
-    }
-  });
-
-  it('sem sinal e sem nada guardado, nao fala em 0 pontos', () => {
-    renderPlacar(true, false, [], fila());
-    expect(
-      screen.getByText('Sem sinal. Os pontos marcados ficam guardados no aparelho.'),
-    ).toBeTruthy();
-    expect(screen.queryByText(/0 pontos/)).toBeNull();
-    expect(
-      screen.getByText('Encerre quando o sinal voltar e os pontos forem enviados.'),
-    ).toBeTruthy();
-  });
-
-  it('com sinal, fila e sem envio em curso, diz que aguarda para enviar', () => {
-    renderPlacar(false, false, [], fila({ pending: 2, queued: true, sending: false }));
-    expect(screen.getByText('Pontos guardados no aparelho, aguardando para enviar.')).toBeTruthy();
-    expect(screen.queryByText('Enviando…')).toBeNull();
-    expect(
-      screen.getByText('Encerre quando o sinal voltar e os pontos forem enviados.'),
-    ).toBeTruthy();
-    for (const botao of screen.getAllByRole('button', { name: /encerrar pelada/i })) {
-      expect((botao as HTMLButtonElement).disabled).toBe(true);
-    }
-  });
-
-  it('a pergunta do conflito nao fica no placar, vem do app', () => {
-    renderPlacar(
-      false,
-      false,
-      [],
-      fila({
-        pending: 1,
-        queued: true,
-        conflict: { takenOverBy: 'Bia', foreignPoints: 1, myPoints: 1, sessionEnded: false },
-      }),
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-  });
-
-  it('com sinal e sem fila, nada trava', () => {
-    renderPlacar(false, false, [], fila());
-    expect(screen.queryByText(/sem sinal/i)).toBeNull();
     for (const botao of screen.getAllByRole('button', { name: /encerrar pelada/i })) {
       expect((botao as HTMLButtonElement).disabled).toBe(false);
     }
@@ -136,7 +83,7 @@ describe('SessionActiveView encerrar com modal aberto', () => {
   it('perde o sinal com o modal aberto e o confirmar fica travado', () => {
     const noop = () => {};
     const onFinishSession = vi.fn();
-    const contract = (offline: boolean, scoreQueue?: Parameters<typeof renderPlacar>[3]) =>
+    const contract = (offline: boolean) =>
       buildSessionActiveViewContract({
         activeSession: pelada,
         games: [jogo],
@@ -146,7 +93,6 @@ describe('SessionActiveView encerrar com modal aberto', () => {
         gameReports: [],
         currentDeviceId: 'aparelho',
         offline,
-        scoreQueue,
         setGames: noop,
         setPointEvents: noop,
         setGameReports: noop,
@@ -159,15 +105,15 @@ describe('SessionActiveView encerrar com modal aberto', () => {
         <SessionActiveView contract={c} />
       </MemoryRouter>
     );
-    const { rerender } = render(tela(contract(false, fila())));
+    const { rerender } = render(tela(contract(false)));
     fireEvent.click(screen.getAllByRole('button', { name: /encerrar pelada/i })[0]);
-    rerender(tela(contract(true, fila({ pending: 2, queued: true }))));
+    rerender(tela(contract(true)));
     const confirmar = screen.getByRole('button', { name: /confirmar & encerrar/i });
     expect((confirmar as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(confirmar);
     expect(onFinishSession).not.toHaveBeenCalled();
     expect(
-      screen.getAllByText('Encerre quando o sinal voltar e os pontos forem enviados.').length,
+      screen.getAllByText('Sem conexão. O placar volta quando o sinal voltar.').length,
     ).toBeGreaterThan(1);
   });
 });
@@ -263,7 +209,6 @@ describe('SessionActiveView torneio sem sinal', () => {
             currentDeviceId: 'aparelho',
             offline: true,
             readOnly: false,
-            scoreQueue: fila(),
             setGames: noop,
             setPointEvents: noop,
             setGameReports: noop,
@@ -302,7 +247,6 @@ describe('SessionActiveView torneio sem sinal', () => {
             currentDeviceId: 'aparelho',
             offline: false,
             readOnly: false,
-            scoreQueue: fila(),
             setGames: noop,
             setPointEvents: noop,
             setGameReports: noop,

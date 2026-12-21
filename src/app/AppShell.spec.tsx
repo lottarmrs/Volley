@@ -162,55 +162,6 @@ describe('AppShell', () => {
   });
 });
 
-function SessaoComFila({
-  children,
-  scoreQueue,
-}: {
-  children: ReactNode;
-  scoreQueue: SessionContextValue['scoreQueue'];
-}) {
-  const real = useSessions();
-  return (
-    <SessionContext.Provider value={{ ...real, scoreQueue }}>{children}</SessionContext.Provider>
-  );
-}
-
-describe('AppShell com pontos guardados em conflito', () => {
-  it('pergunta em qualquer tela e cada botao faz o que diz', () => {
-    const scoreQueue = {
-      pending: 4,
-      queued: true,
-      sending: false,
-      conflict: { takenOverBy: 'Bia', foreignPoints: 3, myPoints: 4, sessionEnded: false },
-      sendAnyway: vi.fn(),
-      discard: vi.fn(),
-    };
-    render(
-      <QueryClientProvider client={new QueryClient()}>
-        <ToastProvider>
-          <SessaoComFila scoreQueue={scoreQueue}>
-            <MemoryRouter initialEntries={['/painel']}>
-              <Routes>
-                <Route element={<AppShell />}>
-                  <Route path="/painel" element={<div>Conteudo do Painel</div>} />
-                </Route>
-              </Routes>
-            </MemoryRouter>
-          </SessaoComFila>
-        </ToastProvider>
-      </QueryClientProvider>,
-    );
-    expect(screen.getByText('Conteudo do Painel')).toBeDefined();
-    expect(screen.getByRole('dialog').textContent).toContain(
-      'Enquanto você estava sem sinal, Bia assumiu o placar e marcou 3 pontos. Você tem 4 pontos guardados.',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Enviar os meus mesmo assim' }));
-    expect(scoreQueue.sendAnyway).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Descartar os meus' }));
-    expect(scoreQueue.discard).toHaveBeenCalledTimes(1);
-  });
-});
-
 describe('AppShell com a noite do atleta', () => {
   it('sem noite, nada aparece', () => {
     nightState.night = null;

@@ -1,11 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { STORAGE_KEYS } from '@storage/localStorageRepository';
-import { clearAccountEntitiesFromStorage } from './accountStorageCleanup';
+import {
+  LEGACY_SCORE_QUEUE_PREFIX,
+  clearAccountEntitiesFromStorage,
+} from './accountStorageCleanup';
 
-test('com conta, apaga comunidades, atletas, regras e peladas do aparelho', () => {
+test('com conta, apaga comunidades, atletas, regras, peladas e fila legada do placar', () => {
   const removidas: string[] = [];
-  const apagou = clearAccountEntitiesFromStorage('u1', (key) => removidas.push(key));
+  const chaves = [
+    'unrelated.key',
+    `${LEGACY_SCORE_QUEUE_PREFIX}u1`,
+    `${LEGACY_SCORE_QUEUE_PREFIX}u2`,
+  ];
+  const fakeStorage = {
+    get length() {
+      return chaves.length;
+    },
+    key: (index: number) => chaves[index] ?? null,
+  };
+  const apagou = clearAccountEntitiesFromStorage('u1', (key) => removidas.push(key), fakeStorage);
   assert.equal(apagou, true);
   assert.deepEqual(
     removidas.sort(),
@@ -20,6 +34,8 @@ test('com conta, apaga comunidades, atletas, regras e peladas do aparelho', () =
       STORAGE_KEYS.points,
       STORAGE_KEYS.gameReports,
       STORAGE_KEYS.sessionReports,
+      `${LEGACY_SCORE_QUEUE_PREFIX}u1`,
+      `${LEGACY_SCORE_QUEUE_PREFIX}u2`,
     ].sort(),
   );
 });

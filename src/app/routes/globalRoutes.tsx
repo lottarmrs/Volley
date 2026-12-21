@@ -149,8 +149,6 @@ export function PainelRoute() {
           },
           onPlayers: () => navigate(paths.comunidades),
           onHistory: () => navigate(paths.agenda),
-          onExportBackup: shell.handleExportBackup,
-          onImportBackup: shell.handleImportBackup,
           onCommunities: () => navigate(paths.comunidades),
         })}
       />
@@ -338,13 +336,7 @@ export function PerfilRoute() {
             });
           },
         }}
-        {...(play.online
-          ? {}
-          : {
-              onExportBackup: shell.handleExportBackup,
-              onImportBackup: shell.handleImportBackup,
-              onRestoreDemoPlayers: play.handleRestoreDemoPlayers,
-            })}
+        {...(play.online ? {} : { onRestoreDemoPlayers: play.handleRestoreDemoPlayers })}
       />
       {mostrarMinhaFicha && (
         <MyAthleteProfile

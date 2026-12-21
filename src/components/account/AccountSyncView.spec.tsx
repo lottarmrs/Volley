@@ -114,4 +114,16 @@ describe('AccountSyncView online status', () => {
     expect(btn).toBeTruthy();
     expect(btn.className).toContain('min-h-[44px]');
   });
+
+  it('explica que o app exige base online quando o Supabase não está configurado', () => {
+    renderAccount({ isSupabaseConfigured: false });
+
+    expect(
+      screen.getByText(/Este aplicativo funciona exclusivamente conectado à base online/i),
+    ).toBeTruthy();
+    expect(screen.getByText('VITE_SUPABASE_URL')).toBeTruthy();
+    expect(screen.getByText('VITE_SUPABASE_PUBLISHABLE_KEY')).toBeTruthy();
+    expect(screen.queryByText(/100% local/i)).toBeNull();
+    expect(screen.queryByText(/backup em nuvem/i)).toBeNull();
+  });
 });

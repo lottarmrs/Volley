@@ -37,8 +37,6 @@ export interface UserProfileViewProps {
     banner?: ReactNode;
     onRetry?: (communityId: string) => void;
   };
-  onExportBackup?: () => void;
-  onImportBackup?: (file: File) => void;
   onRestoreDemoPlayers?: () => void;
 }
 
@@ -47,15 +45,10 @@ export function UserProfileView({
   profile,
   player,
   myCards,
-  onExportBackup,
-  onImportBackup,
   onRestoreDemoPlayers,
 }: UserProfileViewProps) {
   const [activeTab, setActiveTab] = useState<'perfil' | 'configuracoes'>('perfil');
-  const dataTools =
-    onExportBackup && onImportBackup && onRestoreDemoPlayers
-      ? { onExportBackup, onImportBackup, onRestoreDemoPlayers }
-      : null;
+  const dataTools = onRestoreDemoPlayers ? { onRestoreDemoPlayers } : null;
 
   const reduzir = !!useReducedMotionConfig();
   const cartasRef = useRef<HTMLDivElement>(null);
@@ -147,7 +140,7 @@ export function UserProfileView({
                 className="btn btn-outline btn-sm min-h-[44px] gap-2 rounded-xl text-xs uppercase font-bold"
               >
                 <Cloud className="w-4 h-4 text-info" />
-                <span>Nuvem Sync</span>
+                <span>Conta &amp; Conexão</span>
               </Link>
             </div>
           </div>
@@ -222,13 +215,8 @@ export function UserProfileView({
             ))}
         </div>
       ) : (
-        /* ABA CONFIGURAÇÕES & BACKUP */
         <div className="space-y-6">
-          <SettingsModule
-            onExportBackup={dataTools.onExportBackup}
-            onImportBackup={dataTools.onImportBackup}
-            onRestoreDemoPlayers={dataTools.onRestoreDemoPlayers}
-          />
+          <SettingsModule onRestoreDemoPlayers={dataTools.onRestoreDemoPlayers} />
         </div>
       )}
     </div>

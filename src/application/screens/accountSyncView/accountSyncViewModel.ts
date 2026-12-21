@@ -1,5 +1,4 @@
 import type { UserProfile } from '@shared/types';
-import type { SyncConflictItem } from '../../../components/account/SyncConflictSection';
 
 export interface AccountSyncViewModel {
   user: any;
@@ -9,6 +8,5 @@ export interface AccountSyncViewModel {
   isOnline: boolean;
   lastRefreshedAt: string | null;
   refreshing: boolean;
-  syncConflicts?: SyncConflictItem[];
   googleEnabled?: boolean;
 }

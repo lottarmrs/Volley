@@ -5,7 +5,6 @@ import { buildCloudHealthViewModel } from '../../application/cloudHealthViewMode
 import type { ScreenContract } from '@app/screens/screenContract';
 import type { AccountSyncViewModel } from '@app/screens/accountSyncView/accountSyncViewModel';
 import type { AccountSyncViewIntent } from '@app/screens/accountSyncView/accountSyncViewIntents';
-import { SyncConflictSection } from './SyncConflictSection';
 
 export function AccountSyncView({
   contract,
@@ -66,12 +65,9 @@ export function AccountSyncView({
             Nuvem Não Configurada
           </h2>
           <p className="text-xs text-base-content/70 max-w-md">
-            As variáveis de ambiente do Supabase não foram encontradas no arquivo <code>.env</code>.
-            O aplicativo está funcionando no modo <strong>100% local</strong>.
-          </p>
-          <p className="text-xs text-base-content/50 italic border-t border-base-300 pt-4 w-full">
-            Para ativar o backup em nuvem, configure <code>VITE_SUPABASE_URL</code> e{' '}
-            <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> no seu arquivo <code>.env</code>.
+            As variáveis de ambiente do Supabase não foram encontradas. Este aplicativo funciona
+            exclusivamente conectado à base online (<code>VITE_SUPABASE_URL</code> e{' '}
+            <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>).
           </p>
         </div>
       </div>
@@ -219,16 +215,6 @@ export function AccountSyncView({
                 </>
               )}
             </button>
-
-            <SyncConflictSection
-              conflicts={model.syncConflicts ?? []}
-              onKeepMine={(sessionId) => {
-                void dispatch({ kind: 'keepMineConflict', sessionId });
-              }}
-              onKeepTheirs={(sessionId) => {
-                void dispatch({ kind: 'keepTheirsConflict', sessionId });
-              }}
-            />
           </div>
         </div>
       </div>

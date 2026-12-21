@@ -45,19 +45,11 @@ import { useChampionships } from '../hooks/useChampionships';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../ui/common/useToast';
 
-import { loadSessionDraft, clearSessionDraft, saveSessionDraft } from '../logic/sessionDraft';
-import {
-  ChampionshipRound,
-  Community,
-  CommunityRules,
-  Game,
-  Player,
-  SessionConfig,
-} from '../types';
+import { loadSessionDraft, clearSessionDraft } from '../logic/sessionDraft';
+import { ChampionshipRound, Community, CommunityRules, Game, Player } from '../types';
 import {
   STORAGE_KEYS,
   getOrCreateDeviceId,
-  loadFromStorage,
   saveToStorage,
 } from '../storage/localStorageRepository';
 import { isGuestAccess } from '../application/guestAccess';
@@ -68,12 +60,6 @@ import {
   buildSessionFromCommunity,
 } from '../application/sessionLifecycleUseCases';
 import { getAccountDisplay } from '@app/appShellViewModel';
-import {
-  buildBackupFileName,
-  buildBackupPayload,
-  buildImportedBackupPersistencePlan,
-  prepareImportedBackup,
-} from '../application/backupUseCases';
 import { buildVutRevealItems, shouldQueueOrganizerReveal } from '../application/vutRevealUseCases';
 import { useAthleteNight } from '../hooks/useAthleteNight';
 import { AthleteNightReveal } from '../components/player/AthleteNightReveal';
@@ -217,111 +203,6 @@ export function AppShell() {
     }
   }, [queryClient]);
   const pendingChanges = 0;
-
-  // ── Backup actions ────────────────────────────────────────────────────────
-
-  const handleExportBackup = () => {
-    const data = buildBackupPayload({
-      players: play.players,
-      sessions: sess.sessions,
-      teams: sess.teams,
-      games: sess.games,
-      pointEvents: sess.pointEvents,
-      gameReports: sess.gameReports,
-      sessionReports: sess.sessionReports,
-      communities: comm.communities,
-      communityPresence: communityPresence.presenceRecords,
-      whatsAppListTemplates: whatsAppLists.templates,
-      whatsAppListDrafts: whatsAppLists.drafts,
-      communityRules: communityRules.rules,
-      championships: championships.championships,
-      championshipTeams: championships.championshipTeams,
-      championshipRounds: championships.championshipRounds,
-      activeSession: sess.activeSession,
-      sessionDraft: loadSessionDraft(),
-      lastSelectedPlayerIds: loadFromStorage<string[] | null>(
-        STORAGE_KEYS.lastSelectedPlayerIds,
-        null,
-      ),
-      lastSessionConfig: loadFromStorage<SessionConfig | null>(
-        STORAGE_KEYS.lastSessionConfig,
-        null,
-      ),
-    });
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = buildBackupFileName(new Date());
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImportBackup = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const rawData = JSON.parse(e.target?.result as string);
-        const data = prepareImportedBackup(rawData);
-        if (data.players) play.replaceLocalPlayers(data.players);
-        if (data.sessions) sess.setSessions(data.sessions);
-        if (data.teams) sess.setTeams(data.teams);
-        if (data.games) sess.setGames(data.games);
-        if (data.pointEvents) sess.setPointEvents(data.pointEvents);
-        if (data.gameReports) sess.setGameReports(data.gameReports);
-        if (data.sessionReports) sess.setSessionReports(data.sessionReports);
-        if (data.communities) comm.replaceLocalCommunities(data.communities);
-        if (data.communityPresence) communityPresence.setPresenceRecords(data.communityPresence);
-        if (data.whatsAppListTemplates) whatsAppLists.setTemplates(data.whatsAppListTemplates);
-        if (data.whatsAppListDrafts) whatsAppLists.setDrafts(data.whatsAppListDrafts);
-        if (data.communityRules) communityRules.replaceLocalRules(data.communityRules);
-        if (data.championships) championships.setChampionships(data.championships);
-        if (data.championshipTeams) championships.setChampionshipTeams(data.championshipTeams);
-        if (data.championshipRounds) championships.setChampionshipRounds(data.championshipRounds);
-
-        if (data.activeSession !== undefined) {
-          sess.setActiveSession(data.activeSession);
-        }
-        const persistence = buildImportedBackupPersistencePlan({
-          sessionDraft: data.sessionDraft,
-          lastSelectedPlayerIds: data.lastSelectedPlayerIds,
-          lastSessionConfig: data.lastSessionConfig,
-        });
-        if (persistence.sessionDraft.kind === 'save') {
-          saveSessionDraft(persistence.sessionDraft.value);
-          setSessionDraft(persistence.sessionDraft.value);
-        } else if (persistence.sessionDraft.kind === 'clear') {
-          clearSessionDraft();
-          setSessionDraft(null);
-        }
-        if (persistence.lastSelectedPlayerIds.kind === 'save') {
-          saveToStorage(
-            STORAGE_KEYS.lastSelectedPlayerIds,
-            persistence.lastSelectedPlayerIds.value,
-          );
-        } else if (persistence.lastSelectedPlayerIds.kind === 'clear') {
-          localStorage.removeItem(STORAGE_KEYS.lastSelectedPlayerIds);
-        }
-        if (persistence.lastSessionConfig.kind === 'save') {
-          saveToStorage(STORAGE_KEYS.lastSessionConfig, persistence.lastSessionConfig.value);
-        } else if (persistence.lastSessionConfig.kind === 'clear') {
-          localStorage.removeItem(STORAGE_KEYS.lastSessionConfig);
-        }
-
-        // Go to dashboard to reload fresh data
-        navigate(paths.painel);
-
-        toasts.push('Backup restaurado. Seus atletas e peladas voltaram.', 'success');
-      } catch (e) {
-        console.error('Erro ao importar backup:', e);
-        toasts.push(
-          'Este arquivo não é um backup do Panelinha. Escolha o .json que você exportou aqui — seus dados atuais continuam intactos.',
-          'error',
-        );
-      }
-    };
-    reader.readAsText(file);
-  };
 
   const peladaRapidaNoBanco = async (
     community: Community,
@@ -887,8 +768,6 @@ export function AppShell() {
     sessionDraft,
     pendingChanges,
     activeSessionCommunityId: activeCommunityId,
-    handleExportBackup,
-    handleImportBackup,
     handleFinishSession,
     createSessionFromCommunity,
     materializeChampionshipRound,

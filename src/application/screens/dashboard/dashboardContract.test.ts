@@ -52,8 +52,6 @@ function makeInput(overrides: Partial<DashboardContractInput> = {}): DashboardCo
     onClearActiveSession: () => {},
     onPlayers: () => {},
     onHistory: () => {},
-    onExportBackup: () => {},
-    onImportBackup: () => {},
     onCommunities: () => {},
     sessions: [],
     communities: [],
@@ -129,22 +127,6 @@ test('history chama onHistory', async () => {
   assert.equal(onHistory.calls.length, 1);
 });
 
-test('exportBackup chama onExportBackup', async () => {
-  const onExportBackup = spy() as unknown as Spy;
-  const c = buildDashboardContract(makeInput({ onExportBackup: onExportBackup.fn as never }));
-  await c.dispatch({ kind: 'exportBackup' });
-  assert.equal(onExportBackup.calls.length, 1);
-});
-
-test('importBackup repassa o file ao callback', async () => {
-  const onImportBackup = spy() as unknown as Spy;
-  const c = buildDashboardContract(makeInput({ onImportBackup: onImportBackup.fn as never }));
-  const file = new File(['x'], 'backup.json', { type: 'application/json' });
-  await c.dispatch({ kind: 'importBackup', file });
-  assert.equal(onImportBackup.calls.length, 1);
-  assert.equal(onImportBackup.calls[0][0], file);
-});
-
 test('communities chama onCommunities', async () => {
   const onCommunities = spy() as unknown as Spy;
   const c = buildDashboardContract(makeInput({ onCommunities: onCommunities.fn as never }));
@@ -196,8 +178,6 @@ test('canStartSession vem da entrada e vale verdadeiro por padrao', () => {
     onClearActiveSession: () => {},
     onPlayers: () => {},
     onHistory: () => {},
-    onExportBackup: () => {},
-    onImportBackup: () => {},
     onCommunities: () => {},
   };
   assert.equal(buildDashboardContract(base).model.canStartSession, true);

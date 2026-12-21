@@ -3,16 +3,6 @@ import assert from 'node:assert/strict';
 import { buildAccountSyncViewContract } from './accountSyncViewContract';
 import type { AccountSyncViewContractInput } from './accountSyncViewContract';
 
-function spy() {
-  const calls: unknown[][] = [];
-  const fn = (...a: unknown[]) => {
-    calls.push(a);
-  };
-  return { fn, calls };
-}
-
-type Spy = ReturnType<typeof spy>;
-
 function asyncSpy() {
   const calls: unknown[][] = [];
   const fn = (...a: unknown[]) => {
@@ -63,7 +53,6 @@ test('buildModel projeta os campos de estado online', () => {
 
 test('buildModel deixa campos opcionais undefined quando omitidos', () => {
   const c = buildAccountSyncViewContract(makeInput());
-  assert.equal(c.model.syncConflicts, undefined);
   assert.equal(c.model.googleEnabled, undefined);
 });
 
@@ -90,36 +79,6 @@ test('linkGoogleIdentity chama onLinkGoogleIdentity', async () => {
   );
   await c.dispatch({ kind: 'linkGoogleIdentity' });
   assert.equal(onLinkGoogleIdentity.calls.length, 1);
-});
-
-test('keepMineConflict chama onKeepMineConflict com sessionId', async () => {
-  const onKeepMineConflict = spy() as unknown as Spy;
-  const c = buildAccountSyncViewContract(
-    makeInput({ onKeepMineConflict: onKeepMineConflict.fn as never }),
-  );
-  await c.dispatch({ kind: 'keepMineConflict', sessionId: 's1' });
-  assert.equal(onKeepMineConflict.calls.length, 1);
-  assert.deepEqual(onKeepMineConflict.calls[0], ['s1']);
-});
-
-test('keepMineConflict nao lanca quando callback ausente', async () => {
-  const c = buildAccountSyncViewContract(makeInput({ onKeepMineConflict: undefined }));
-  await c.dispatch({ kind: 'keepMineConflict', sessionId: 's1' });
-});
-
-test('keepTheirsConflict chama onKeepTheirsConflict com sessionId', async () => {
-  const onKeepTheirsConflict = spy() as unknown as Spy;
-  const c = buildAccountSyncViewContract(
-    makeInput({ onKeepTheirsConflict: onKeepTheirsConflict.fn as never }),
-  );
-  await c.dispatch({ kind: 'keepTheirsConflict', sessionId: 's2' });
-  assert.equal(onKeepTheirsConflict.calls.length, 1);
-  assert.deepEqual(onKeepTheirsConflict.calls[0], ['s2']);
-});
-
-test('keepTheirsConflict nao lanca quando callback ausente', async () => {
-  const c = buildAccountSyncViewContract(makeInput({ onKeepTheirsConflict: undefined }));
-  await c.dispatch({ kind: 'keepTheirsConflict', sessionId: 's2' });
 });
 
 test('cada intent chama apenas o seu callback (mutual exclusion)', async () => {

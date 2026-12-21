@@ -1,5 +1,4 @@
 import type { UserProfile } from '@shared/types';
-import type { SyncConflictItem } from '../../../components/account/SyncConflictSection';
 import type { ScreenContract } from '../screenContract';
 import type { AccountSyncViewModel } from './accountSyncViewModel';
 import type { AccountSyncViewIntent } from './accountSyncViewIntents';
@@ -12,14 +11,11 @@ export interface AccountSyncViewContractInput {
   isOnline: boolean;
   lastRefreshedAt: string | null;
   refreshing: boolean;
-  syncConflicts?: SyncConflictItem[];
   googleEnabled?: boolean;
 
   onRefreshCloudData: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onLinkGoogleIdentity: () => Promise<void>;
-  onKeepMineConflict?: (sessionId: string) => void;
-  onKeepTheirsConflict?: (sessionId: string) => void;
 }
 
 function buildModel(input: AccountSyncViewContractInput): AccountSyncViewModel {
@@ -31,7 +27,6 @@ function buildModel(input: AccountSyncViewContractInput): AccountSyncViewModel {
     isOnline: input.isOnline,
     lastRefreshedAt: input.lastRefreshedAt,
     refreshing: input.refreshing,
-    syncConflicts: input.syncConflicts,
     googleEnabled: input.googleEnabled,
   };
 }
@@ -50,12 +45,6 @@ export function buildAccountSyncViewContract(
         return;
       case 'linkGoogleIdentity':
         await input.onLinkGoogleIdentity();
-        return;
-      case 'keepMineConflict':
-        if (input.onKeepMineConflict) input.onKeepMineConflict(intent.sessionId);
-        return;
-      case 'keepTheirsConflict':
-        if (input.onKeepTheirsConflict) input.onKeepTheirsConflict(intent.sessionId);
         return;
     }
   };

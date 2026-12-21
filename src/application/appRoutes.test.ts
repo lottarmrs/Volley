@@ -256,7 +256,7 @@ test('getPageTitleForPath deriva o título da URL', () => {
   assert.equal(getPageTitleForPath('/comunidades/c1/desempenho'), 'Desempenho');
   assert.equal(getPageTitleForPath('/comunidades/c1/gestao'), 'Gestão da Comunidade');
   assert.equal(getPageTitleForPath('/perfil'), 'Meu Perfil');
-  assert.equal(getPageTitleForPath('/perfil/sync'), 'Sincronização & Backup Nuvem');
+  assert.equal(getPageTitleForPath('/perfil/sync'), 'Conta & Conexão');
   assert.equal(getPageTitleForPath('/plataforma'), 'Administração da plataforma');
   assert.equal(getPageTitleForPath('/sessao/ativa'), 'Pelada em andamento');
   assert.equal(getPageTitleForPath('/rota/que/nao/existe'), 'Panelinha');

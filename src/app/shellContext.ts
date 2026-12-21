@@ -31,8 +31,6 @@ export interface ShellApi {
   sessionDraft: SessionDraft | null;
   pendingChanges: number;
   activeSessionCommunityId: string | null;
-  handleExportBackup: () => void;
-  handleImportBackup: (file: File) => void;
   handleFinishSession: () => void;
   createSessionFromCommunity: (
     community: Community,

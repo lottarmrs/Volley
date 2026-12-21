@@ -218,8 +218,7 @@ export function getPageTitleForPath(pathname: string): string {
     if (segments[1]) return 'Detalhes da Liga';
     return 'Hub de Ligas';
   }
-  if (segments[0] === 'perfil')
-    return segments[1] === 'sync' ? 'Sincronização & Backup Nuvem' : 'Meu Perfil';
+  if (segments[0] === 'perfil') return segments[1] === 'sync' ? 'Conta & Conexão' : 'Meu Perfil';
   if (segments[0] === 'plataforma') return 'Administração da plataforma';
   if (segments[0] === 'sessao' && segments[1] === 'ativa') return 'Pelada em andamento';
   if (segments[0] !== 'comunidades') return 'Panelinha';

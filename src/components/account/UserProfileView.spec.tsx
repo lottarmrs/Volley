@@ -104,8 +104,6 @@ describe('UserProfileView', () => {
           user={{ email: 'matheus@example.com' }}
           profile={mockProfile}
           player={mockPlayer}
-          onExportBackup={vi.fn()}
-          onImportBackup={vi.fn()}
           onRestoreDemoPlayers={vi.fn()}
         />
       </BrowserRouter>,
@@ -124,8 +122,6 @@ describe('UserProfileView', () => {
           user={{ email: 'matheus@example.com' }}
           profile={mockProfile}
           player={mockPlayer}
-          onExportBackup={vi.fn()}
-          onImportBackup={vi.fn()}
           onRestoreDemoPlayers={vi.fn()}
         />
       </BrowserRouter>,
@@ -134,7 +130,8 @@ describe('UserProfileView', () => {
     const settingsTabBtn = screen.getByRole('button', { name: /Configurações & Dados/i });
     fireEvent.click(settingsTabBtn);
 
-    expect(screen.getByText(/Dados & Backup/i)).toBeTruthy();
+    expect(screen.getByText(/Dados de Exemplo/i)).toBeTruthy();
+    expect(screen.queryByText(/Dados & Backup/i)).toBeNull();
   });
   it('a aba chama Minha carta e nenhum numero inventado aparece', () => {
     render(
@@ -151,8 +148,6 @@ describe('UserProfileView', () => {
             onOpenProfile: vi.fn(),
             onShowCard: vi.fn(),
           }}
-          onExportBackup={vi.fn()}
-          onImportBackup={vi.fn()}
           onRestoreDemoPlayers={vi.fn()}
         />
       </BrowserRouter>,

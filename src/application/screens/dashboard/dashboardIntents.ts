@@ -9,6 +9,4 @@ export type DashboardIntent =
   | { kind: 'clearActiveSession' }
   | { kind: 'players' }
   | { kind: 'history' }
-  | { kind: 'exportBackup' }
-  | { kind: 'importBackup'; file: File }
   | { kind: 'communities' };

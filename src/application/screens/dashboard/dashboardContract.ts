@@ -18,8 +18,6 @@ export interface DashboardContractInput {
   onClearActiveSession: () => void;
   onPlayers: () => void;
   onHistory: () => void;
-  onExportBackup: () => void;
-  onImportBackup: (file: File) => void;
   onCommunities: () => void;
   sessions: Session[];
   communities: Community[];
@@ -97,12 +95,6 @@ export function buildDashboardContract(
         return;
       case 'history':
         input.onHistory();
-        return;
-      case 'exportBackup':
-        input.onExportBackup();
-        return;
-      case 'importBackup':
-        input.onImportBackup(intent.file);
         return;
       case 'communities':
         input.onCommunities();

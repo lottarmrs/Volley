@@ -1,6 +1,45 @@
 import React from 'react';
-import { Shield, User } from 'lucide-react';
+import { AlertCircle, Save, Shield, User } from 'lucide-react';
 import type { ChampionshipTeam, Player, Position } from '../../types';
+
+type CourtSlot = 1 | 2 | 3 | 4 | 5 | 6 | 'reserva';
+const COURT_SLOTS: ReadonlyArray<1 | 2 | 3 | 4 | 5 | 6> = [1, 2, 3, 4, 5, 6];
+
+function isValidCourtSlot(value: unknown): value is CourtSlot {
+  return value === 'reserva' || (typeof value === 'number' && COURT_SLOTS.includes(value as 1));
+}
+
+function resolveInitialPositions(
+  teamPlayers: Player[],
+  courtPositions?: ChampionshipTeam['courtPositions'],
+): NonNullable<ChampionshipTeam['courtPositions']> {
+  const hasExplicitEntries = Boolean(
+    courtPositions && teamPlayers.some((player) => isValidCourtSlot(courtPositions[player.id])),
+  );
+
+  if (!hasExplicitEntries) {
+    const fallback: NonNullable<ChampionshipTeam['courtPositions']> = {};
+    teamPlayers.forEach((player, idx) => {
+      fallback[player.id] = idx < 6 ? ((idx + 1) as 1 | 2 | 3 | 4 | 5 | 6) : 'reserva';
+    });
+    return fallback;
+  }
+
+  const usedSlots = new Set<1 | 2 | 3 | 4 | 5 | 6>();
+  const resolved: NonNullable<ChampionshipTeam['courtPositions']> = {};
+
+  for (const player of teamPlayers) {
+    const slot = courtPositions?.[player.id];
+    if (typeof slot === 'number' && COURT_SLOTS.includes(slot) && !usedSlots.has(slot)) {
+      resolved[player.id] = slot;
+      usedSlots.add(slot);
+    } else {
+      resolved[player.id] = 'reserva';
+    }
+  }
+
+  return resolved;
+}
 
 const POSITION_SIGLA: Record<Position, string> = {
   levantador: 'LEV',
@@ -20,28 +59,89 @@ export function VolleyballCourtLineup({
   team,
   players,
   onSelectCaptain,
+  canEditLineup = false,
+  savingLineup = false,
+  lineupError = null,
+  onSaveCourtPositions,
 }: {
   team: ChampionshipTeam;
   players: Player[];
   onSelectCaptain?: (playerId: string) => void;
+  canEditLineup?: boolean;
+  savingLineup?: boolean;
+  lineupError?: string | null;
+  onSaveCourtPositions?: (
+    positions: NonNullable<ChampionshipTeam['courtPositions']>,
+  ) => Promise<void> | void;
 }) {
-  const [customColor, setCustomColor] = React.useState<string>(
-    team.color || 'linear-gradient(60deg in hsl, #d75252, #852b4f)',
-  );
+  const defaultColor = team.color || 'linear-gradient(60deg in hsl, #d75252, #852b4f)';
+  const [colorState, setColorState] = React.useState<{ key: string; value: string } | null>(null);
+  const colorKey = `${team.id}::${defaultColor}`;
+  const customColor = colorState?.key === colorKey ? colorState.value : defaultColor;
 
-  const teamPlayers = players.filter((p) => team.playerIds.includes(p.id));
-  const starters = teamPlayers.slice(0, 6);
-  const reserves = teamPlayers.slice(6);
+  const teamPlayers = React.useMemo(
+    () => players.filter((p) => team.playerIds.includes(p.id)),
+    [players, team.playerIds],
+  );
+  const initialPositions = React.useMemo(
+    () => resolveInitialPositions(teamPlayers, team.courtPositions),
+    [teamPlayers, team.courtPositions],
+  );
+  const positionsSignature = React.useMemo(
+    () =>
+      teamPlayers
+        .map((player) => `${player.id}:${initialPositions[player.id] ?? 'reserva'}`)
+        .join('|'),
+    [initialPositions, teamPlayers],
+  );
+  const draftKey = `${team.id}::${positionsSignature}`;
+  const [draftState, setDraftState] = React.useState<{
+    key: string;
+    positions: NonNullable<ChampionshipTeam['courtPositions']>;
+  } | null>(null);
+  const draftPositions = draftState?.key === draftKey ? draftState.positions : initialPositions;
+
+  const isEditingLineup = Boolean(canEditLineup && onSaveCourtPositions);
+  const activePositions = isEditingLineup ? draftPositions : initialPositions;
+
+  const slotPlayers = new Map<1 | 2 | 3 | 4 | 5 | 6, Player>();
+  const reserves: Player[] = [];
+  for (const player of teamPlayers) {
+    const slot = activePositions[player.id] ?? 'reserva';
+    if (slot !== 'reserva' && !slotPlayers.has(slot)) {
+      slotPlayers.set(slot, player);
+    } else {
+      reserves.push(player);
+    }
+  }
+
+  const handleSlotChange = (playerId: string, rawValue: string) => {
+    const nextSlot: CourtSlot =
+      rawValue === 'reserva' ? 'reserva' : (Number(rawValue) as 1 | 2 | 3 | 4 | 5 | 6);
+    setDraftState((prev) => {
+      const base = prev?.key === draftKey ? prev.positions : initialPositions;
+      const currentSlot = base[playerId] ?? 'reserva';
+      const next: NonNullable<ChampionshipTeam['courtPositions']> = { ...base };
+      if (nextSlot !== 'reserva') {
+        const occupantId = Object.keys(next).find((id) => id !== playerId && next[id] === nextSlot);
+        if (occupantId) {
+          next[occupantId] = currentSlot;
+        }
+      }
+      next[playerId] = nextSlot;
+      return { key: draftKey, positions: next };
+    });
+  };
 
   // Mapeamento oficial de rotação no voleibol:
   // Posições de Frente (Ataque): 4 (Entrada), 3 (Meio), 2 (Saída)
   // Posições de Fundo (Defesa): 5 (Fundo Esquerdo), 6 (Fundo Centro), 1 (Saque / Fundo Direito)
-  const pos4 = starters[3];
-  const pos3 = starters[2];
-  const pos2 = starters[1];
-  const pos5 = starters[4];
-  const pos6 = starters[5];
-  const pos1 = starters[0];
+  const pos4 = slotPlayers.get(4);
+  const pos3 = slotPlayers.get(3);
+  const pos2 = slotPlayers.get(2);
+  const pos5 = slotPlayers.get(5);
+  const pos6 = slotPlayers.get(6);
+  const pos1 = slotPlayers.get(1);
 
   const COLOR_PALETTES = [
     { label: 'Vermelho', bg: 'linear-gradient(60deg in hsl, #d75252, #852b4f)' },
@@ -66,7 +166,7 @@ export function VolleyballCourtLineup({
               <button
                 key={palette.label}
                 type="button"
-                onClick={() => setCustomColor(palette.bg)}
+                onClick={() => setColorState({ key: colorKey, value: palette.bg })}
                 className={`h-11 w-11 shrink-0 rounded-full border-2 transition-transform hover:scale-105 ${
                   customColor === palette.bg
                     ? 'border-white scale-110 shadow-md'
@@ -220,6 +320,76 @@ export function VolleyballCourtLineup({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {isEditingLineup && onSaveCourtPositions && (
+        <div className="space-y-4 pt-3 border-t border-base-300">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h5 className="text-xs font-black uppercase tracking-wider text-base-content">
+                Definir escalação em quadra
+              </h5>
+              <p className="text-xs text-base-content/60">
+                Ao escolher uma posição já ocupada, os dois atletas trocam de lugar.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={savingLineup}
+              onClick={() => void onSaveCourtPositions(draftPositions)}
+              className="btn btn-primary min-h-[44px] px-4 text-xs font-black uppercase tracking-wider gap-1.5"
+            >
+              <Save className="w-4 h-4" />
+              {savingLineup ? 'Salvando escalação...' : 'Salvar escalação'}
+            </button>
+          </div>
+
+          {lineupError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 p-3 text-xs text-error"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{lineupError}</span>
+            </div>
+          )}
+
+          {teamPlayers.length === 0 ? (
+            <p className="text-xs text-base-content/60">
+              Esta equipe ainda não possui atletas inscritos.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {teamPlayers.map((player) => {
+                const selectId = `lineup-slot-${team.id}-${player.id}`;
+                const displayName = player.apelido || player.nome;
+                const value = String(draftPositions[player.id] ?? 'reserva');
+                return (
+                  <label key={player.id} htmlFor={selectId} className="form-control">
+                    <span className="label py-1 text-xs font-bold">
+                      {displayName}
+                      {player.id === team.captainPlayerId ? ' (C)' : ''}
+                    </span>
+                    <select
+                      id={selectId}
+                      className="select select-bordered min-h-[44px]"
+                      value={value}
+                      disabled={savingLineup}
+                      onChange={(e) => handleSlotChange(player.id, e.target.value)}
+                    >
+                      {COURT_SLOTS.map((slot) => (
+                        <option key={slot} value={String(slot)}>
+                          Posição {slot}
+                        </option>
+                      ))}
+                      <option value="reserva">Reserva</option>
+                    </select>
+                  </label>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   AlertCircle,
@@ -15,6 +15,8 @@ import {
   Users,
 } from 'lucide-react';
 import { useShell } from '../../app/shellContext';
+import { useCanManageSessions } from '../../hooks/useCanManageSessions';
+import { useChampionshipRealtime } from '../../hooks/useChampionshipRealtime';
 import { useCommunityPermissions } from '../../hooks/useCommunityPermissions';
 import { paths } from '../../application/appRoutes';
 import {
@@ -22,12 +24,7 @@ import {
   getSeasonStandings,
   getSeasonAwards,
 } from '../../application/championshipUseCases';
-import {
-  acceptChampionshipRequest,
-  approveChampionshipRequest,
-  calculateRecentForm,
-  rejectChampionshipRequest,
-} from '../../application/championshipGovernanceUseCases';
+import { calculateRecentForm } from '../../application/championshipGovernanceUseCases';
 import { VolleyballCourtLineup } from './VolleyballCourtLineup';
 import type { ChampionshipRequest, ChampionshipRound, ChampionshipTeam } from '../../types';
 
@@ -39,7 +36,6 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
     championships,
     sess,
     auth,
-    deleteChampionshipAggregate,
     materializeChampionshipRound,
     openChampionshipRoundSession,
   } = useShell();
@@ -54,8 +50,17 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
   const [pedidoTimeId, setPedidoTimeId] = useState('');
   const [erroGovernanca, setErroGovernanca] = useState<string | null>(null);
   const [erroRodada, setErroRodada] = useState<string | null>(null);
+  const [erroExclusao, setErroExclusao] = useState<string | null>(null);
+  const [savingLineup, setSavingLineup] = useState(false);
+  const [lineupError, setLineupError] = useState<string | null>(null);
+  const [processandoGovernanca, setProcessandoGovernanca] = useState(false);
 
   const championship = championships.championships.find((c) => c.id === championshipId);
+  const handleRealtimeChange = useCallback(() => {
+    void championships.refresh();
+  }, [championships]);
+  useChampionshipRealtime(championship?.cloudId ?? null, handleRealtimeChange);
+
   const teams = useMemo(
     () => championships.championshipTeams.filter((t) => t.championshipId === championshipId),
     [championships.championshipTeams, championshipId],
@@ -70,6 +75,38 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
 
   const community = comm.communities.find((c) => c.id === championship?.communityId);
   const { canEditRules: podeAdministrar } = useCommunityPermissions(community ?? null);
+  const { allowed: canManageSessions } = useCanManageSessions(community ?? null);
+  const canManageRounds = podeAdministrar || canManageSessions;
+  const isOnline = Boolean(championships.online);
+
+  const authState = auth?.state;
+  const accountPlayerId =
+    authState && 'account' in authState
+      ? authState.account?.playerId
+      : authState && 'playerId' in authState
+        ? authState.playerId
+        : undefined;
+
+  const myPlayerId = useMemo(() => {
+    const userId = auth?.user?.id;
+    const players = play?.players ?? [];
+    const matched = players.find(
+      (p) =>
+        (userId && p.userId === userId) ||
+        (accountPlayerId && (p.id === accountPlayerId || p.cloudId === accountPlayerId)),
+    );
+    return matched?.id ?? accountPlayerId ?? null;
+  }, [accountPlayerId, auth?.user?.id, play?.players]);
+
+  const myCaptainTeamIds = useMemo(
+    () =>
+      new Set(
+        teams
+          .filter((t) => Boolean(myPlayerId && t.captainPlayerId === myPlayerId))
+          .map((t) => t.id),
+      ),
+    [myPlayerId, teams],
+  );
 
   // Group Rounds
   const roundNumbers = Array.from(new Set(rounds.map((r) => r.round))).sort(
@@ -121,27 +158,60 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
   }
 
   const activeTeam = teams.find((t) => t.id === selectedTeamId) || teams[0];
+  const activeTeamCaptain = activeTeam?.captainPlayerId
+    ? (play?.players || []).find((p) => p.id === activeTeam.captainPlayerId)
+    : undefined;
+  const canEditActiveLineup =
+    canManageRounds || Boolean(activeTeam && myCaptainTeamIds.has(activeTeam.id));
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     if (
-      window.confirm(
+      !window.confirm(
         `Excluir a liga "${championship.name}"? A classificação, as rodadas e os times inscritos vão junto, e não dá para desfazer. As peladas já jogadas continuam no histórico da comunidade.`,
       )
     ) {
-      deleteChampionshipAggregate(championship.id);
-      navigate(paths.ligas);
+      return;
     }
+    setErroExclusao(null);
+    const result = await championships.deleteChampionshipOnline(championship.id);
+    if (!result.ok) {
+      setErroExclusao(result.error.message);
+      return;
+    }
+    navigate(paths.ligas);
   };
 
   const requests = (championships.championshipRequests || []).filter(
     (r) => r.championshipId === championship.id,
   );
-  const rodadasRemarcaveis = rounds.filter((r) => !r.sessionId);
+  const canCreateRequest = podeAdministrar || myCaptainTeamIds.size > 0 || !isOnline;
+  const requestableTeams =
+    podeAdministrar || !isOnline ? teams : teams.filter((t) => myCaptainTeamIds.has(t.id));
+  const effectivePedidoTimeId =
+    pedidoTimeId && requestableTeams.some((t) => t.id === pedidoTimeId)
+      ? pedidoTimeId
+      : !podeAdministrar && isOnline && requestableTeams.length === 1
+        ? requestableTeams[0].id
+        : '';
+  const rodadasRemarcaveis = rounds.filter((r) => {
+    if (r.sessionId) return false;
+    if (effectivePedidoTimeId) {
+      return r.teamAId === effectivePedidoTimeId || r.teamBId === effectivePedidoTimeId;
+    }
+    if (!podeAdministrar && isOnline) {
+      return myCaptainTeamIds.has(r.teamAId) || myCaptainTeamIds.has(r.teamBId);
+    }
+    return true;
+  });
+  const effectivePedidoRodadaId = rodadasRemarcaveis.some((r) => r.id === pedidoRodadaId)
+    ? pedidoRodadaId
+    : '';
   const atorId = auth?.user?.id || 'organizador-local';
 
-  const handleCriarPedido = () => {
+  const handleCriarPedido = async () => {
+    if (processandoGovernanca) return;
     setErroGovernanca(null);
-    if (!pedidoRodadaId || !pedidoTimeId) {
+    if (!effectivePedidoRodadaId || !effectivePedidoTimeId) {
       setErroGovernanca('Escolha a rodada e a equipe que está pedindo a remarcação.');
       return;
     }
@@ -149,41 +219,68 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
       setErroGovernanca('Informe a nova data proposta para a rodada.');
       return;
     }
-    championships.createRequest({
-      championshipId: championship.id,
-      kind: 'reschedule_round',
-      requestedByPlayerId: atorId,
-      requestedByTeamId: pedidoTimeId,
-      roundId: pedidoRodadaId,
-      proposedDate: pedidoData,
-    });
-    setPedidoRodadaId('');
-    setPedidoData('');
-    setPedidoTimeId('');
-  };
-
-  const handleResolverPedido = (
-    requestId: string,
-    transicao: (request: ChampionshipRequest) => ChampionshipRequest,
-  ) => {
-    setErroGovernanca(null);
-    const result = championships.resolveRequest(requestId, transicao);
-    if (!result.ok) setErroGovernanca(result.error.message);
-  };
-
-  const handleAprovarPedido = (request: ChampionshipRequest) => {
-    setErroGovernanca(null);
-    // A remarcacao vem ANTES da aprovacao de proposito: `rescheduleRound` recusa
-    // rodada ja materializada. Aprovar primeiro deixaria a solicitacao marcada
-    // como aprovada com a data velha na tabela.
-    if (request.kind === 'reschedule_round' && request.roundId && request.proposedDate) {
-      const remarcacao = championships.rescheduleRound(request.roundId, request.proposedDate);
-      if (!remarcacao.ok) {
-        setErroGovernanca(remarcacao.error.message);
+    setProcessandoGovernanca(true);
+    try {
+      const result = await championships.createRequestOnline({
+        championshipId: championship.id,
+        kind: 'reschedule_round',
+        requestedByPlayerId: myPlayerId || atorId,
+        requestedByTeamId: effectivePedidoTimeId,
+        roundId: effectivePedidoRodadaId,
+        proposedDate: pedidoData,
+      });
+      if (!result.ok) {
+        setErroGovernanca(result.error.message);
         return;
       }
+      setPedidoRodadaId('');
+      setPedidoData('');
+      setPedidoTimeId('');
+    } finally {
+      setProcessandoGovernanca(false);
     }
-    handleResolverPedido(request.id, (r) => approveChampionshipRequest(r, atorId));
+  };
+
+  const handleResponderPedido = async (requestId: string, action: 'accept' | 'reject') => {
+    if (processandoGovernanca) return;
+    setErroGovernanca(null);
+    setProcessandoGovernanca(true);
+    try {
+      const result = await championships.respondRequestOnline(
+        requestId,
+        action,
+        myPlayerId || atorId,
+      );
+      if (!result.ok) setErroGovernanca(result.error.message);
+    } finally {
+      setProcessandoGovernanca(false);
+    }
+  };
+
+  const handleDecidirPedido = async (requestId: string, action: 'approve' | 'reject') => {
+    if (processandoGovernanca) return;
+    setErroGovernanca(null);
+    setProcessandoGovernanca(true);
+    try {
+      const result = await championships.decideRequestOnline(requestId, action, atorId);
+      if (!result.ok) setErroGovernanca(result.error.message);
+    } finally {
+      setProcessandoGovernanca(false);
+    }
+  };
+
+  const handleSaveCourtPositions = async (
+    teamId: string,
+    positions: NonNullable<ChampionshipTeam['courtPositions']>,
+  ) => {
+    setLineupError(null);
+    setSavingLineup(true);
+    try {
+      const result = await championships.setTeamCourtPositions(teamId, positions);
+      if (!result.ok) setLineupError(result.error.message);
+    } finally {
+      setSavingLineup(false);
+    }
   };
 
   // O shell abre a sessao ao vivo; aqui so resta mostrar a recusa, que antes era engolida.
@@ -232,13 +329,23 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
             <button
               type="button"
               className="btn btn-ghost min-h-[44px] px-3 text-xs font-bold uppercase tracking-wider text-error hover:bg-error/10 flex items-center gap-1.5"
-              onClick={handleDelete}
+              onClick={() => void handleDelete()}
             >
               <Trash2 className="w-4 h-4" /> Excluir liga
             </button>
           </div>
         )}
       </div>
+
+      {erroExclusao && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl border border-error/40 bg-error/10 p-3 text-xs leading-relaxed text-error"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{erroExclusao}</span>
+        </div>
+      )}
 
       {/* Tabs Bar */}
       <div className="tabs tabs-lifted flex-wrap">
@@ -447,7 +554,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
                   </div>
 
                   <div className="flex items-center justify-end gap-2">
-                    {!podeAdministrar ? null : match.sessionId ? (
+                    {!canManageRounds ? null : match.sessionId ? (
                       <button
                         type="button"
                         className="btn btn-primary min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider shadow-md shadow-primary/20"
@@ -475,22 +582,46 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
       {/* TAB 3: ELENCOS & QUADRA VISUAL */}
       {activeTab === 'elencos' && (
         <div className="space-y-4">
-          <div className="flex items-center gap-3">
-            <label className="text-xs font-bold uppercase">Selecione a Equipe:</label>
+          <div className="flex flex-wrap items-center gap-3">
+            <label htmlFor="championship-team-select" className="text-xs font-bold uppercase">
+              Selecione a Equipe:
+            </label>
             <select
+              id="championship-team-select"
               className="select select-bordered min-h-[44px]"
               value={activeTeam?.id || ''}
-              onChange={(e) => setSelectedTeamId(e.target.value)}
+              onChange={(e) => {
+                setSelectedTeamId(e.target.value);
+                setLineupError(null);
+              }}
             >
               {teams.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
+                  {myCaptainTeamIds.has(t.id) ? ' (Capitão)' : ''}
                 </option>
               ))}
             </select>
+            {activeTeamCaptain && (
+              <span className="badge badge-warning badge-sm font-black uppercase gap-1">
+                Capitão: {activeTeamCaptain.apelido || activeTeamCaptain.nome}
+                {activeTeam?.captainPlayerId === myPlayerId ? ' (Você)' : ''}
+              </span>
+            )}
           </div>
 
-          {activeTeam && <VolleyballCourtLineup team={activeTeam} players={play?.players || []} />}
+          {activeTeam && (
+            <VolleyballCourtLineup
+              team={activeTeam}
+              players={play?.players || []}
+              canEditLineup={canEditActiveLineup}
+              savingLineup={savingLineup}
+              lineupError={lineupError}
+              onSaveCourtPositions={(positions) =>
+                handleSaveCourtPositions(activeTeam.id, positions)
+              }
+            />
+          )}
         </div>
       )}
 
@@ -523,80 +654,85 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
             </div>
           )}
 
-          <div className="card card-border bg-base-200 p-4 space-y-4">
-            <div>
-              <h3 className="text-sm font-black uppercase tracking-wider text-base-content">
-                Pedir remarcação de rodada
-              </h3>
-              <p className="mt-1 text-xs leading-relaxed text-base-content/60">
-                O capitão propõe a nova data. A remarcação só entra na tabela depois que a liga
-                aprova.
-              </p>
-            </div>
+          {canCreateRequest && (
+            <div className="card card-border bg-base-200 p-4 space-y-4">
+              <div>
+                <h3 className="text-sm font-black uppercase tracking-wider text-base-content">
+                  Pedir remarcação de rodada
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-base-content/60">
+                  O capitão propõe a nova data. A remarcação só entra na tabela depois que a liga
+                  aprova.
+                </p>
+              </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <label className="form-control">
-                <span className="label text-xs font-bold uppercase">Rodada</span>
-                <select
-                  className="select select-bordered min-h-[44px]"
-                  value={pedidoRodadaId}
-                  onChange={(e) => setPedidoRodadaId(e.target.value)}
-                >
-                  <option value="">Selecione...</option>
-                  {rodadasRemarcaveis.map((r) => {
-                    const a = teams.find((t) => t.id === r.teamAId)?.name || 'Equipe A';
-                    const b = teams.find((t) => t.id === r.teamBId)?.name || 'Equipe B';
-                    return (
-                      <option key={r.id} value={r.id}>
-                        {r.round}ª — {a} vs {b}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="form-control">
+                  <span className="label text-xs font-bold uppercase">Rodada</span>
+                  <select
+                    className="select select-bordered min-h-[44px]"
+                    value={effectivePedidoRodadaId}
+                    onChange={(e) => setPedidoRodadaId(e.target.value)}
+                  >
+                    <option value="">Selecione...</option>
+                    {rodadasRemarcaveis.map((r) => {
+                      const a = teams.find((t) => t.id === r.teamAId)?.name || 'Equipe A';
+                      const b = teams.find((t) => t.id === r.teamBId)?.name || 'Equipe B';
+                      return (
+                        <option key={r.id} value={r.id}>
+                          {r.round}ª — {a} vs {b}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+
+                <label className="form-control">
+                  <span className="label text-xs font-bold uppercase">Equipe solicitante</span>
+                  <select
+                    className="select select-bordered min-h-[44px]"
+                    value={effectivePedidoTimeId}
+                    onChange={(e) => setPedidoTimeId(e.target.value)}
+                  >
+                    {(podeAdministrar || !isOnline || requestableTeams.length !== 1) && (
+                      <option value="">Selecione...</option>
+                    )}
+                    {requestableTeams.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
                       </option>
-                    );
-                  })}
-                </select>
-              </label>
+                    ))}
+                  </select>
+                </label>
 
-              <label className="form-control">
-                <span className="label text-xs font-bold uppercase">Equipe solicitante</span>
-                <select
-                  className="select select-bordered min-h-[44px]"
-                  value={pedidoTimeId}
-                  onChange={(e) => setPedidoTimeId(e.target.value)}
+                <label className="form-control">
+                  <span className="label text-xs font-bold uppercase">Nova data</span>
+                  <input
+                    type="datetime-local"
+                    className="input input-bordered min-h-[44px]"
+                    value={pedidoData}
+                    onChange={(e) => setPedidoData(e.target.value)}
+                  />
+                </label>
+              </div>
+
+              {rodadasRemarcaveis.length === 0 ? (
+                <p className="text-xs text-base-content/50">
+                  Todas as rodadas disponíveis já foram materializadas — uma rodada que virou sessão
+                  mantém a data original.
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  disabled={processandoGovernanca}
+                  onClick={() => void handleCriarPedido()}
+                  className="btn btn-primary min-h-[44px] w-fit px-4 text-xs font-black uppercase tracking-wider"
                 >
-                  <option value="">Selecione...</option>
-                  {teams.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="form-control">
-                <span className="label text-xs font-bold uppercase">Nova data</span>
-                <input
-                  type="datetime-local"
-                  className="input input-bordered min-h-[44px]"
-                  value={pedidoData}
-                  onChange={(e) => setPedidoData(e.target.value)}
-                />
-              </label>
+                  Registrar solicitação
+                </button>
+              )}
             </div>
-
-            {rodadasRemarcaveis.length === 0 ? (
-              <p className="text-xs text-base-content/50">
-                Todas as rodadas já foram materializadas — uma rodada que virou sessão mantém a data
-                original.
-              </p>
-            ) : (
-              <button
-                type="button"
-                onClick={handleCriarPedido}
-                className="btn btn-primary min-h-[44px] w-fit px-4 text-xs font-black uppercase tracking-wider"
-              >
-                Registrar solicitação
-              </button>
-            )}
-          </div>
+          )}
 
           <div className="space-y-3">
             <h3 className="text-sm font-black uppercase tracking-wider text-base-content">
@@ -617,6 +753,20 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
               const round = rounds.find((r) => r.id === request.roundId);
               const solicitante = teams.find((t) => t.id === request.requestedByTeamId);
               const aberta = request.status === 'pending' || request.status === 'accepted';
+              const opponentTeamId =
+                request.kind === 'reschedule_round' && round
+                  ? round.teamAId === request.requestedByTeamId
+                    ? round.teamBId
+                    : round.teamAId
+                  : null;
+              const isRequestingTeamCaptain = myCaptainTeamIds.has(request.requestedByTeamId);
+              const isOpponentCaptain = Boolean(
+                opponentTeamId && myCaptainTeamIds.has(opponentTeamId),
+              );
+              const canRespondAsOpponent =
+                request.status === 'pending' &&
+                (podeAdministrar || (isOpponentCaptain && !isRequestingTeamCaptain) || !isOnline);
+              const showRequestActions = aberta && (canRespondAsOpponent || canManageRounds);
 
               return (
                 <div key={request.id} className="card card-border bg-base-200 p-4 space-y-3">
@@ -660,35 +810,44 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
                     </div>
                   </dl>
 
-                  {aberta && (
+                  {showRequestActions && (
                     <div className="flex flex-wrap gap-2 border-t border-base-300 pt-3">
-                      {request.status === 'pending' && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleResolverPedido(request.id, (r) =>
-                              acceptChampionshipRequest(r, atorId),
-                            )
-                          }
-                          className="btn btn-outline min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider"
-                        >
-                          Adversário aceita
-                        </button>
-                      )}
-                      {podeAdministrar && (
+                      {canRespondAsOpponent && (
                         <>
                           <button
                             type="button"
-                            onClick={() => handleAprovarPedido(request)}
+                            disabled={processandoGovernanca}
+                            onClick={() => void handleResponderPedido(request.id, 'accept')}
+                            className="btn btn-outline min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider"
+                          >
+                            Adversário aceita
+                          </button>
+                          {!canManageRounds && (
+                            <button
+                              type="button"
+                              disabled={processandoGovernanca}
+                              onClick={() => void handleResponderPedido(request.id, 'reject')}
+                              className="btn btn-ghost min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider text-error hover:bg-error/10"
+                            >
+                              Recusar (adversário)
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {canManageRounds && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={processandoGovernanca}
+                            onClick={() => void handleDecidirPedido(request.id, 'approve')}
                             className="btn btn-success min-h-[44px] px-4 text-xs font-black uppercase tracking-wider"
                           >
                             Aprovar e remarcar
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
-                              handleResolverPedido(request.id, rejectChampionshipRequest)
-                            }
+                            disabled={processandoGovernanca}
+                            onClick={() => void handleDecidirPedido(request.id, 'reject')}
                             className="btn btn-ghost min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider text-error hover:bg-error/10"
                           >
                             Recusar

@@ -1,30 +1,19 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserRouter } from 'react-router';
 import { ChampionshipWizardView } from './ChampionshipWizardView';
 
-const { spies, navigateSpy, createChampionshipSpy } = vi.hoisted(() => ({
+const { spies, navigateSpy } = vi.hoisted(() => ({
   spies: {
-    setChampionships: vi.fn(),
-    setChampionshipTeams: vi.fn(),
-    setChampionshipRounds: vi.fn(),
+    createOnline: vi.fn(),
   },
   navigateSpy: vi.fn(),
-  createChampionshipSpy: vi.fn(),
 }));
 
 vi.mock('react-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react-router')>();
   return { ...actual, useNavigate: () => navigateSpy };
-});
-
-// O spy delega para a implementacao real por padrao (o preview de rodadas depende
-// do agendamento de verdade); os testes de erro sobrescrevem pontualmente.
-vi.mock('../../application/championshipUseCases', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../application/championshipUseCases')>();
-  createChampionshipSpy.mockImplementation(actual.createChampionship);
-  return { ...actual, createChampionship: createChampionshipSpy };
 });
 
 const { administradas } = vi.hoisted(() => ({ administradas: { ids: ['comm-1'] as string[] } }));
@@ -67,13 +56,16 @@ async function irAteRevisao(user: ReturnType<typeof userEvent.setup>) {
 
 describe('ChampionshipWizardView', () => {
   beforeEach(() => {
-    spies.setChampionships.mockClear();
-    spies.setChampionshipTeams.mockClear();
-    spies.setChampionshipRounds.mockClear();
+    spies.createOnline.mockReset();
+    spies.createOnline.mockResolvedValue({
+      ok: true,
+      value: {
+        championship: { id: 'champ-cloud-1', name: 'Liga da Primavera' },
+        teams: [],
+        rounds: [],
+      },
+    });
     navigateSpy.mockClear();
-    // mockClear, nao mockReset: reset apagaria a delegacao para a implementacao
-    // real que a fabrica do mock instalou uma unica vez, no import.
-    createChampionshipSpy.mockClear();
   });
 
   it('renders step 1 form fields for basic info', () => {
@@ -126,9 +118,9 @@ describe('ChampionshipWizardView', () => {
     expect(capitao.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('mostra o motivo quando a criação é recusada, em vez de não fazer nada', async () => {
+  it('mostra o motivo quando createOnline recusa e não navega', async () => {
     const user = userEvent.setup({ delay: null });
-    createChampionshipSpy.mockReturnValueOnce({
+    spies.createOnline.mockResolvedValueOnce({
       ok: false,
       error: {
         kind: 'product',
@@ -141,35 +133,62 @@ describe('ChampionshipWizardView', () => {
     await irAteRevisao(user);
     await user.click(screen.getByRole('button', { name: /lançar liga e gerar rodadas/i }));
 
-    expect(screen.getByRole('alert').textContent).toMatch(/não cobre todas as rodadas/i);
-    expect(spies.setChampionships).not.toHaveBeenCalled();
+    expect((await screen.findByRole('alert')).textContent).toMatch(/não cobre todas as rodadas/i);
+    expect(spies.createOnline).toHaveBeenCalledTimes(1);
     expect(navigateSpy).not.toHaveBeenCalled();
   });
 
-  it('grava a liga com syncStatus local e navega para o detalhe', async () => {
+  it('desabilita o botão enquanto salva via createOnline e navega após confirmar', async () => {
     const user = userEvent.setup({ delay: null });
+    let resolveSave!: (value: unknown) => void;
+    spies.createOnline.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
     renderWizard();
 
-    await irAteRevisao(user);
+    await user.type(screen.getByPlaceholderText('Ex: Liga da Primavera 2026'), 'Liga da Primavera');
+    await user.click(screen.getByRole('button', { name: /próximo: pontuação/i }));
+    await user.click(screen.getByRole('button', { name: /próximo: times & capitães/i }));
+    const [anaNaEquipeA] = screen.getAllByRole('button', { name: 'Ana' });
+    await user.click(anaNaEquipeA);
+    await user.click(screen.getAllByRole('button', { name: /capitão da/i })[0]);
+    await user.click(screen.getByRole('button', { name: /próximo: revisão & calendário/i }));
+
     await user.click(screen.getByRole('button', { name: /lançar liga e gerar rodadas/i }));
 
+    const botaoSalvando = screen.getByRole('button', { name: /salvando liga/i });
+    expect(botaoSalvando).toHaveProperty('disabled', true);
+    expect(navigateSpy).not.toHaveBeenCalled();
+
+    expect(spies.createOnline).toHaveBeenCalledTimes(1);
+    const [input, teamCaptains] = spies.createOnline.mock.calls[0] as [
+      {
+        communityId: string;
+        name: string;
+        teams: { id: string; name: string; playerIds: string[] }[];
+      },
+      Record<string, string | undefined>,
+    ];
+    expect(input.communityId).toBe('comm-1');
+    expect(input.name).toBe('Liga da Primavera');
+    expect(input.teams).toHaveLength(2);
+    expect(teamCaptains[input.teams[0].id]).toBe('p1');
+
+    resolveSave({
+      ok: true,
+      value: {
+        championship: { id: 'champ-cloud-99', name: 'Liga da Primavera' },
+        teams: [],
+        rounds: [],
+      },
+    });
+
+    await waitFor(() => {
+      expect(navigateSpy).toHaveBeenCalledWith('/ligas/champ-cloud-99');
+    });
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(spies.setChampionships).toHaveBeenCalledTimes(1);
-
-    // O wizard grava via updater: aplica no estado anterior para inspecionar.
-    const updater = spies.setChampionships.mock.calls[0][0] as (prev: unknown[]) => unknown[];
-    const [liga] = updater([]) as { name: string; syncStatus: string }[];
-    expect(liga.name).toBe('Liga da Primavera');
-    expect(liga.syncStatus).toBe('local');
-
-    const teamsUpdater = spies.setChampionshipTeams.mock.calls[0][0] as (
-      prev: unknown[],
-    ) => unknown[];
-    const times = teamsUpdater([]) as { syncStatus: string }[];
-    expect(times).toHaveLength(2);
-    expect(times.every((t) => t.syncStatus === 'local')).toBe(true);
-
-    expect(navigateSpy).toHaveBeenCalledTimes(1);
   });
 
   it('sem comunidade administrada, diz que nao da para criar liga', () => {

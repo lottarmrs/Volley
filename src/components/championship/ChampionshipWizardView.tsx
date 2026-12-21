@@ -5,7 +5,6 @@ import { useShell } from '../../app/shellContext';
 import { useCommunitiesWithCapability } from '../../hooks/useCommunitiesWithCapability';
 import { paths } from '../../application/appRoutes';
 import { generateRoundDates } from '../../logic/championship';
-import { createChampionship as createChampionshipUseCase } from '../../application/championshipUseCases';
 import { generateTournamentSchedule } from '../../logic/tournament';
 import { generateUUID } from '../../logic/uuid';
 import type { ChampionshipRecurrenceRule } from '../../types';
@@ -23,6 +22,7 @@ export function ChampionshipWizardView() {
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [erroCriacao, setErroCriacao] = useState<string | null>(null);
+  const [salvando, setSalvando] = useState(false);
 
   // Step 1: Info & Recurrence
   const [name, setName] = useState('');
@@ -109,74 +109,43 @@ export function ChampionshipWizardView() {
     skipped: false,
   }));
 
-  const handleFinish = () => {
+  const handleFinish = async () => {
+    if (salvando) return;
     setErroCriacao(null);
-    const result = createChampionshipUseCase({
-      communityId,
-      name: name.trim() || 'Liga de Vôlei',
-      format,
-      classificationPoints: { win: winPoints, loss: lossPoints },
-      recurrenceRule,
-      teams: teams.map((t) => ({
-        id: t.id,
-        name: t.name,
-        playerIds: t.playerIds,
-      })),
-    });
+    setSalvando(true);
+    try {
+      const teamCaptains: Record<string, string | undefined> = {};
+      for (const team of teams) {
+        if (team.captainPlayerId) {
+          teamCaptains[team.id] = team.captainPlayerId;
+        }
+      }
 
-    // Sem este ramo o botao "Lancar Liga" nao fazia nada quando o use case
-    // recusava (menos de 2 times, ou recorrencia que nao cobre as rodadas):
-    // falha silenciosa no unico ponto de nao-retorno do wizard.
-    if (!result.ok) {
-      setErroCriacao(result.error.message);
-      return;
+      const result = await championships.createOnline(
+        {
+          communityId,
+          name: name.trim() || 'Liga de Vôlei',
+          format,
+          classificationPoints: { win: winPoints, loss: lossPoints },
+          recurrenceRule,
+          teams: teams.map((t) => ({
+            id: t.id,
+            name: t.name,
+            playerIds: t.playerIds,
+          })),
+        },
+        teamCaptains,
+      );
+
+      if (!result.ok) {
+        setErroCriacao(result.error.message);
+        return;
+      }
+
+      navigate(paths.liga(result.value.championship.id));
+    } finally {
+      setSalvando(false);
     }
-
-    const championshipId = generateUUID();
-    const now = new Date().toISOString();
-
-    const newChampionship = {
-      id: championshipId,
-      communityId: result.value.championship.communityId,
-      name: result.value.championship.name,
-      format: result.value.championship.format,
-      classificationPoints: result.value.championship.classificationPoints,
-      recurrenceRule: result.value.championship.recurrenceRule,
-      // `useChampionships.create` carimba 'local' e este caminho nao carimbava
-      // nada: liga criada pelo wizard (o unico caminho existente) ficava fora da
-      // fila de sincronizacao.
-      syncStatus: 'local' as const,
-      createdAt: now,
-      updatedAt: now,
-    };
-
-    const newTeams = teams.map((t) => ({
-      id: t.id,
-      championshipId,
-      name: t.name,
-      playerIds: t.playerIds,
-      captainPlayerId: t.captainPlayerId,
-      syncStatus: 'local' as const,
-      updatedAt: now,
-    }));
-
-    const newRounds = result.value.rounds.map((r) => ({
-      id: generateUUID(),
-      championshipId,
-      round: r.round,
-      teamAId: r.teamAId,
-      teamBId: r.teamBId,
-      scheduledDate: r.scheduledDate,
-      skipped: r.skipped,
-      syncStatus: 'local' as const,
-      updatedAt: now,
-    }));
-
-    championships.setChampionships((prev) => [...prev, newChampionship]);
-    championships.setChampionshipTeams((prev) => [...prev, ...newTeams]);
-    championships.setChampionshipRounds((prev) => [...prev, ...newRounds]);
-
-    navigate(paths.liga(championshipId));
   };
 
   if (!administra.pending && comunidadesAdministradas.length === 0) {
@@ -562,15 +531,18 @@ export function ChampionshipWizardView() {
               type="button"
               className="btn btn-ghost min-h-[44px] px-4"
               onClick={() => setStep(3)}
+              disabled={salvando}
             >
               <ArrowLeft className="w-4 h-4" /> Voltar
             </button>
             <button
               type="button"
               className="btn btn-success min-h-[44px] px-4"
-              onClick={handleFinish}
+              onClick={() => void handleFinish()}
+              disabled={salvando}
             >
-              <Check className="w-4 h-4" /> Lançar Liga e Gerar Rodadas
+              <Check className="w-4 h-4" />{' '}
+              {salvando ? 'Salvando liga...' : 'Lançar Liga e Gerar Rodadas'}
             </button>
           </div>
         </div>

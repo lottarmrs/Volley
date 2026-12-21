@@ -292,3 +292,105 @@ test('fetchMyChampionships reads active championships and fetches children in pa
   assert.equal(bundle.rounds[0].teamAId, 'app-t1');
   assert.equal(bundle.requests[0].roundId, 'app-r1');
 });
+
+test('assembleChampionshipBundle preserves regulation, stage metadata, and null teams for reserve and playoff rounds', () => {
+  const regulation = {
+    setTargets: [25, 25, 15],
+    tieBreakMethod: 'direct_3' as const,
+    gamesPerWeek: 2,
+    includeReserveSlot: true,
+    playoffs: { enabled: true, thirdPlace: true, final: true },
+  };
+  const bundle = assembleChampionshipBundle({
+    championships: [makeChampionship({ regulation })],
+    teams: [
+      makeTeam({ id: 'app-team-1', cloudId: 'cloud-team-1' }),
+      makeTeam({ id: 'app-team-2', cloudId: 'cloud-team-2' }),
+    ],
+    rounds: [
+      makeRound({
+        id: 'round-reserve',
+        round: 8,
+        slotIndex: 2,
+        stage: 'reserve',
+        teamAId: null,
+        teamBId: null,
+        label: 'Janela reserva / Jogo das Estrelas',
+        sessionId: undefined,
+      }),
+      makeRound({
+        id: 'round-final',
+        round: 9,
+        slotIndex: 2,
+        stage: 'final',
+        teamAId: null,
+        teamBId: null,
+        seedA: 1,
+        seedB: 2,
+        label: 'Grande Final',
+        sessionId: undefined,
+      }),
+      makeRound({
+        id: 'round-3rd',
+        round: 9,
+        slotIndex: 1,
+        stage: 'third_place',
+        teamAId: 'cloud-team-1',
+        teamBId: 'cloud-team-2',
+        seedA: 3,
+        seedB: 4,
+        label: 'Disputa de 3º Lugar',
+        sessionId: undefined,
+      }),
+    ],
+    requests: [],
+    communities,
+    players,
+  });
+
+  assert.deepEqual(bundle.championships[0].regulation, regulation);
+  assert.deepEqual(
+    {
+      id: bundle.rounds[0].id,
+      stage: bundle.rounds[0].stage,
+      slotIndex: bundle.rounds[0].slotIndex,
+      teamAId: bundle.rounds[0].teamAId,
+      teamBId: bundle.rounds[0].teamBId,
+      label: bundle.rounds[0].label,
+    },
+    {
+      id: 'round-reserve',
+      stage: 'reserve',
+      slotIndex: 2,
+      teamAId: null,
+      teamBId: null,
+      label: 'Janela reserva / Jogo das Estrelas',
+    },
+  );
+  assert.deepEqual(
+    {
+      id: bundle.rounds[1].id,
+      stage: bundle.rounds[1].stage,
+      slotIndex: bundle.rounds[1].slotIndex,
+      teamAId: bundle.rounds[1].teamAId,
+      teamBId: bundle.rounds[1].teamBId,
+      seedA: bundle.rounds[1].seedA,
+      seedB: bundle.rounds[1].seedB,
+      label: bundle.rounds[1].label,
+    },
+    {
+      id: 'round-final',
+      stage: 'final',
+      slotIndex: 2,
+      teamAId: null,
+      teamBId: null,
+      seedA: 1,
+      seedB: 2,
+      label: 'Grande Final',
+    },
+  );
+  assert.equal(bundle.rounds[2].teamAId, 'app-team-1');
+  assert.equal(bundle.rounds[2].teamBId, 'app-team-2');
+  assert.equal(bundle.rounds[2].seedA, 3);
+  assert.equal(bundle.rounds[2].seedB, 4);
+});

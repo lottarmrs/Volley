@@ -9,7 +9,11 @@ import type {
 import { championshipCloudService } from '@infra/supabase/championshipCloudService';
 import { generateUUID } from '@logic/uuid';
 import { appOk, offlineError, productError, type AppResult } from './appResult';
-import { createChampionship, type CreateChampionshipInput } from './championshipUseCases';
+import {
+  createChampionship,
+  type CreateChampionshipInput,
+  type PlayoffAssignment,
+} from './championshipUseCases';
 import { OFFLINE_MESSAGE, toOnlineError } from './onlineErrors';
 
 export interface ChampionshipWriteGateway {
@@ -18,9 +22,13 @@ export interface ChampionshipWriteGateway {
   upsertRound(
     local: ChampionshipRound,
     championshipCloudId: string,
-    teamACloudId: string,
-    teamBCloudId: string,
+    teamACloudId: string | null,
+    teamBCloudId: string | null,
   ): Promise<ChampionshipRound>;
+  setPlayoffTeams(
+    championshipCloudId: string,
+    assignments: PlayoffAssignment[],
+  ): Promise<ChampionshipRound[]>;
   softDeleteChampionship(championshipCloudId: string): Promise<void>;
   rescheduleRound(roundCloudId: string, scheduledDate: string): Promise<ChampionshipRound>;
   setRoundSkipped(roundCloudId: string, skipped: boolean): Promise<void>;
@@ -179,6 +187,9 @@ export async function createChampionshipOnline(
       name: created.value.championship.name,
       format: created.value.championship.format,
       classificationPoints: created.value.championship.classificationPoints,
+      ...(created.value.championship.regulation
+        ? { regulation: created.value.championship.regulation }
+        : {}),
       recurrenceRule: created.value.championship.recurrenceRule,
       createdAt: now,
       updatedAt: now,
@@ -218,9 +229,11 @@ export async function createChampionshipOnline(
 
     const savedRounds: ChampionshipRound[] = [];
     for (const round of created.value.rounds) {
-      const teamACloudId = teamCloudIdByLocalId.get(round.teamAId);
-      const teamBCloudId = teamCloudIdByLocalId.get(round.teamBId);
-      if (!teamACloudId || !teamBCloudId) {
+      const teamACloudId =
+        round.teamAId !== null ? (teamCloudIdByLocalId.get(round.teamAId) ?? null) : null;
+      const teamBCloudId =
+        round.teamBId !== null ? (teamCloudIdByLocalId.get(round.teamBId) ?? null) : null;
+      if ((round.teamAId !== null && !teamACloudId) || (round.teamBId !== null && !teamBCloudId)) {
         return productError(
           'cloud_unavailable',
           'Não foi possível identificar os times da rodada na nuvem.',
@@ -231,8 +244,13 @@ export async function createChampionshipOnline(
         id: roundLocalId,
         championshipId: championshipCloudId,
         round: round.round,
+        slotIndex: round.slotIndex,
+        stage: round.stage,
         teamAId: teamACloudId,
         teamBId: teamBCloudId,
+        seedA: round.seedA,
+        seedB: round.seedB,
+        label: round.label,
         scheduledDate: round.scheduledDate,
         skipped: false,
         updatedAt: now,
@@ -247,8 +265,10 @@ export async function createChampionshipOnline(
         ...savedRound,
         id: savedRound.id || roundLocalId,
         championshipId: savedChampionship.id,
-        teamAId: teamAppIdByLocalId.get(round.teamAId) ?? round.teamAId,
-        teamBId: teamAppIdByLocalId.get(round.teamBId) ?? round.teamBId,
+        teamAId:
+          round.teamAId !== null ? (teamAppIdByLocalId.get(round.teamAId) ?? round.teamAId) : null,
+        teamBId:
+          round.teamBId !== null ? (teamAppIdByLocalId.get(round.teamBId) ?? round.teamBId) : null,
         cloudId: savedRound.cloudId || savedRound.id,
         syncStatus: 'synced',
       });
@@ -339,4 +359,12 @@ export async function decideRequestOnline(
   deps?: ChampionshipWriteDeps,
 ): Promise<AppResult<ChampionshipRequest>> {
   return runOnline(deps, (gateway) => gateway.decideRequest(requestId, action));
+}
+
+export async function setPlayoffTeamsOnline(
+  championshipCloudId: string,
+  assignments: PlayoffAssignment[],
+  deps?: ChampionshipWriteDeps,
+): Promise<AppResult<ChampionshipRound[]>> {
+  return runOnline(deps, (gateway) => gateway.setPlayoffTeams(championshipCloudId, assignments));
 }

@@ -17,10 +17,15 @@ import {
   linkRoundToSessionOnline,
   rescheduleRoundOnline,
   respondRequestOnline,
+  setPlayoffTeamsOnline,
   setRoundSkippedOnline,
   setTeamCourtPositionsOnline,
   type ChampionshipWriteGateway,
 } from './championshipWrites';
+import {
+  PRESET_LEAGUE_9_WEEKS_POINTS,
+  PRESET_LEAGUE_9_WEEKS_REGULATION,
+} from '@logic/championshipSchedule';
 import type { CreateChampionshipInput } from './championshipUseCases';
 
 const communities = [{ id: 'app-comm-1', cloudId: 'cloud-comm-1' } as Community];
@@ -49,8 +54,8 @@ function createFakeGateway(overrides: Partial<ChampionshipWriteGateway> = {}) {
   const roundPayloads: Array<{
     round: ChampionshipRound;
     championshipCloudId: string;
-    teamACloudId: string;
-    teamBCloudId: string;
+    teamACloudId: string | null;
+    teamBCloudId: string | null;
   }> = [];
   let champPayload: { championship: Championship; ownerId: string } | null = null;
   let teamCounter = 0;
@@ -96,6 +101,24 @@ function createFakeGateway(overrides: Partial<ChampionshipWriteGateway> = {}) {
     },
     async linkRoundToSession(roundId, sessionId) {
       calls.push(`linkRoundToSession:${roundId}:${sessionId}`);
+    },
+    async setPlayoffTeams(championshipCloudId, assignments) {
+      calls.push(`setPlayoffTeams:${championshipCloudId}:${assignments.length}`);
+      return assignments.map((item, idx) => ({
+        id: `local-pf-${idx + 1}`,
+        cloudId: item.roundId,
+        championshipId: championshipCloudId,
+        round: 9,
+        slotIndex: idx + 1,
+        stage: idx === 0 ? 'third_place' : 'final',
+        teamAId: item.teamAId,
+        teamBId: item.teamBId,
+        seedA: idx === 0 ? 3 : 1,
+        seedB: idx === 0 ? 4 : 2,
+        scheduledDate: '2026-10-06T20:00',
+        skipped: false,
+        syncStatus: 'synced',
+      }));
     },
     async setTeamCourtPositions(teamId, courtPositions) {
       calls.push(`setTeamCourtPositions:${teamId}`);
@@ -502,4 +525,103 @@ test('createChampionshipOnline rolls back via softDeleteChampionship when upsert
     assert.equal(result.error.message, 'cannot create round');
   }
   assert.deepEqual(calls, ['upsertRound:throw', 'softDeleteChampionship:cloud-champ-99']);
+});
+
+test('createChampionshipOnline persists regulation and reserve/playoff rounds with null team IDs', async () => {
+  const fake = createFakeGateway();
+  const sixPlayers = Array.from({ length: 6 }, (_, i) => ({
+    id: `app-p${i + 1}`,
+    cloudId: `cloud-p${i + 1}`,
+  })) as Player[];
+  const sixTeams = Array.from({ length: 6 }, (_, i) => ({
+    id: `local-t${i + 1}`,
+    name: `Time ${i + 1}`,
+    playerIds: [`app-p${i + 1}`],
+  }));
+
+  const result = await createChampionshipOnline(
+    {
+      ownerId: 'owner-1',
+      championshipInput: {
+        communityId: 'app-comm-1',
+        name: 'Liga 9 Semanas',
+        format: 'round_robin',
+        classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+        regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+        recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-04', endDate: null },
+        teams: sixTeams,
+      },
+      communities,
+      players: sixPlayers,
+    },
+    { gateway: fake.gateway, isOnline: () => true },
+  );
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+
+  assert.deepEqual(
+    fake.getChampPayload()?.championship.regulation,
+    PRESET_LEAGUE_9_WEEKS_REGULATION,
+  );
+  assert.equal(fake.roundPayloads.length, 18);
+
+  const reserve = fake.roundPayloads.find((p) => p.round.stage === 'reserve')!;
+  assert.equal(reserve.teamACloudId, null);
+  assert.equal(reserve.teamBCloudId, null);
+  assert.equal(reserve.round.slotIndex, 2);
+
+  const thirdPlace = fake.roundPayloads.find((p) => p.round.stage === 'third_place')!;
+  assert.equal(thirdPlace.teamACloudId, null);
+  assert.equal(thirdPlace.teamBCloudId, null);
+  assert.equal(thirdPlace.round.seedA, 3);
+  assert.equal(thirdPlace.round.seedB, 4);
+
+  const finalPayload = fake.roundPayloads.find((p) => p.round.stage === 'final')!;
+  assert.equal(finalPayload.teamACloudId, null);
+  assert.equal(finalPayload.teamBCloudId, null);
+  assert.equal(finalPayload.round.seedA, 1);
+  assert.equal(finalPayload.round.seedB, 2);
+
+  const savedFinal = result.value.rounds.find((r) => r.stage === 'final')!;
+  assert.equal(savedFinal.teamAId, null);
+  assert.equal(savedFinal.teamBId, null);
+  assert.equal(savedFinal.seedA, 1);
+  assert.equal(savedFinal.seedB, 2);
+});
+
+test('setPlayoffTeamsOnline handles offline, delegates online, and maps errors via toOnlineError', async () => {
+  const fake = createFakeGateway();
+  const assignments = [{ roundId: 'cloud-r-final', teamAId: 'cloud-t1', teamBId: 'cloud-t2' }];
+
+  const offline = await setPlayoffTeamsOnline('cloud-c1', assignments, {
+    gateway: fake.gateway,
+    isOnline: () => false,
+  });
+  assert.equal(offline.ok, false);
+  if (!offline.ok) assert.equal(offline.error.kind, 'offline_unavailable');
+  assert.equal(fake.calls.length, 0);
+
+  const online = await setPlayoffTeamsOnline('cloud-c1', assignments, {
+    gateway: fake.gateway,
+    isOnline: () => true,
+  });
+  assert.equal(online.ok, true);
+  if (online.ok) assert.equal(online.value[0].teamAId, 'cloud-t1');
+  assert.deepEqual(fake.calls, ['setPlayoffTeams:cloud-c1:1']);
+
+  const failing = createFakeGateway({
+    async setPlayoffTeams() {
+      throw { code: '42501', message: 'denied playoff update' };
+    },
+  });
+  const err = await setPlayoffTeamsOnline('cloud-c1', assignments, {
+    gateway: failing.gateway,
+    isOnline: () => true,
+  });
+  assert.equal(err.ok, false);
+  if (!err.ok) {
+    assert.equal(err.error.kind, 'authorization');
+    assert.equal(err.error.message, 'denied playoff update');
+  }
 });

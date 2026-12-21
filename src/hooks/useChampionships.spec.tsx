@@ -17,9 +17,14 @@ import {
   deleteChampionshipOnline,
   rescheduleRoundOnline,
   respondRequestOnline,
+  setPlayoffTeamsOnline,
   setRoundSkippedOnline,
   setTeamCourtPositionsOnline,
 } from '../application/championshipWrites';
+import {
+  PRESET_LEAGUE_9_WEEKS_POINTS,
+  PRESET_LEAGUE_9_WEEKS_REGULATION,
+} from '../logic/championshipSchedule';
 import type { Championship, Community, Player } from '../types';
 import { useChampionships } from './useChampionships';
 
@@ -38,6 +43,7 @@ vi.mock('../application/championshipWrites', () => ({
   respondRequestOnline: vi.fn(),
   decideRequestOnline: vi.fn(),
   linkRoundToSessionOnline: vi.fn(),
+  setPlayoffTeamsOnline: vi.fn(),
 }));
 
 const createInput = {
@@ -407,6 +413,53 @@ describe('useChampionships (local mode)', () => {
     });
     expect(result.current.championships).toEqual([]);
     expect(fetchMyChampionships).not.toHaveBeenCalled();
+  });
+
+  it('preserves regulation and round stage metadata on local create and updates open playoff rounds via setPlayoffTeams', async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useChampionships({ online: false }), { wrapper });
+
+    act(() => {
+      const created = result.current.create({
+        communityId: 'community-1',
+        name: 'Liga 9 Semanas',
+        format: 'round_robin',
+        classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+        regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+        recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-04', endDate: null },
+        teams: ['t1', 't2', 't3', 't4', 't5', 't6'].map((id) => ({
+          id,
+          name: id,
+          playerIds: [`${id}-p`],
+        })),
+      });
+      expect(created.ok).toBe(true);
+    });
+
+    const champId = result.current.championships[0].id;
+    expect(result.current.championships[0].regulation).toEqual(PRESET_LEAGUE_9_WEEKS_REGULATION);
+    const thirdPlace = result.current.championshipRounds.find((r) => r.stage === 'third_place')!;
+    const finalRound = result.current.championshipRounds.find((r) => r.stage === 'final')!;
+    expect(thirdPlace.seedA).toBe(3);
+    expect(thirdPlace.teamAId).toBeNull();
+    expect(finalRound.slotIndex).toBe(2);
+
+    await act(async () => {
+      const res = await result.current.setPlayoffTeams(champId, [
+        { roundId: thirdPlace.id, teamAId: 't3', teamBId: 't4' },
+        { roundId: finalRound.id, teamAId: 't1', teamBId: 't2' },
+      ]);
+      expect(res.ok).toBe(true);
+    });
+
+    expect(result.current.championshipRounds.find((r) => r.id === thirdPlace.id)).toMatchObject({
+      teamAId: 't3',
+      teamBId: 't4',
+    });
+    expect(result.current.championshipRounds.find((r) => r.id === finalRound.id)).toMatchObject({
+      teamAId: 't1',
+      teamBId: 't2',
+    });
   });
 });
 
@@ -789,5 +842,63 @@ describe('useChampionships (online mode)', () => {
 
     expect(setTeamCourtPositionsOnline).not.toHaveBeenCalled();
     expect(invalidateSpy).not.toHaveBeenCalled();
+  });
+
+  it('translates playoff round and team IDs to cloud UUIDs in setPlayoffTeams and refuses missing cloudId', async () => {
+    const playoffBundle = makeOnlineBundle();
+    playoffBundle.rounds.push({
+      id: 'round-final-app',
+      cloudId: 'round-final-cloud',
+      championshipId: 'champ-cloud-1',
+      round: 9,
+      slotIndex: 2,
+      stage: 'final',
+      teamAId: null,
+      teamBId: null,
+      seedA: 1,
+      seedB: 2,
+      scheduledDate: '2026-10-06T21:05',
+      skipped: false,
+      syncStatus: 'synced',
+    });
+    vi.mocked(fetchMyChampionships).mockResolvedValueOnce(playoffBundle);
+    vi.mocked(setPlayoffTeamsOnline).mockResolvedValueOnce(appOk([]));
+
+    const { client, wrapper } = makeWrapper();
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(
+      () =>
+        useChampionships({
+          online: true,
+          userId: 'u1',
+          communities: onlineCommunities,
+          players: onlinePlayers,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    invalidateSpy.mockClear();
+
+    await act(async () => {
+      const res = await result.current.setPlayoffTeams('champ-app-1', [
+        { roundId: 'round-final-app', teamAId: 'team-app-a', teamBId: 'team-app-b' },
+      ]);
+      expect(res.ok).toBe(true);
+    });
+
+    expect(setPlayoffTeamsOnline).toHaveBeenCalledWith('champ-cloud-1', [
+      { roundId: 'round-final-cloud', teamAId: 'team-cloud-a', teamBId: 'team-cloud-b' },
+    ]);
+    expect(invalidateSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      const missing = await result.current.setPlayoffTeams('champ-app-1', [
+        { roundId: 'missing-round', teamAId: 'team-app-a', teamBId: 'team-app-b' },
+      ]);
+      expect(missing.ok).toBe(false);
+      if (!missing.ok && missing.error.kind === 'product') {
+        expect(missing.error.code).toBe('cloud_unavailable');
+      }
+    });
   });
 });

@@ -39,6 +39,11 @@ export interface ShellApi {
     rules: CommunityRules,
   ) => void;
   materializeChampionshipRound: (roundId: string) => Promise<AppResult<{ sessionId: string }>>;
+  recordChampionshipRoundWalkover: (
+    roundId: string,
+    winnerChampionshipTeamId: string,
+  ) => Promise<AppResult<{ sessionId: string }>>;
+  syncChampionshipPlayoffs: (championshipId: string) => Promise<AppResult<{ updated: boolean }>>;
   openChampionshipRoundSession: (roundId: string) => AppResult<void>;
   deleteChampionshipAggregate: (championshipId: string) => Promise<AppResult<void>>;
   deleteCommunityAggregate: (communityId: string) => void;

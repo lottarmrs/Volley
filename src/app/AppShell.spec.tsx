@@ -19,9 +19,15 @@ import type {
   ChampionshipRound,
   ChampionshipTeam,
   Community,
+  Game,
   Player,
+  Session,
   Team,
 } from '@shared/types';
+import {
+  PRESET_LEAGUE_9_WEEKS_POINTS,
+  PRESET_LEAGUE_9_WEEKS_REGULATION,
+} from '@logic/championshipSchedule';
 
 const { mockCommunities, mockChampionships, mockStartQuickPelada, mockLinkRoundToSessionOnline } =
   vi.hoisted(() => ({
@@ -37,6 +43,8 @@ const { mockCommunities, mockChampionships, mockStartQuickPelada, mockLinkRoundT
       rawChampionshipRounds: [] as ChampionshipRound[],
       championshipRequests: [],
       deleteChampionshipOnline: vi.fn(async () => ({ ok: true, value: undefined })),
+      setPlayoffTeams: vi.fn(async () => appOk(undefined)),
+      markRoundMaterialized: vi.fn(),
     },
     mockStartQuickPelada: vi.fn(),
     mockLinkRoundToSessionOnline: vi.fn(),
@@ -291,6 +299,10 @@ describe('AppShell materializeChampionshipRound (online)', () => {
 
   function SessaoOnline({
     children,
+    online = true,
+    activeSession = null,
+    sessions = [],
+    games = [],
     teams = [],
     setTeams = vi.fn(),
     setGames = vi.fn(),
@@ -300,6 +312,10 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     refresh = vi.fn(async () => undefined),
   }: {
     children: ReactNode;
+    online?: boolean;
+    activeSession?: Session | null;
+    sessions?: Session[];
+    games?: Game[];
     teams?: Team[];
     setTeams?: SessionContextValue['setTeams'];
     setGames?: SessionContextValue['setGames'];
@@ -313,8 +329,10 @@ describe('AppShell materializeChampionshipRound (online)', () => {
       <SessionContext.Provider
         value={{
           ...real,
-          online: true,
-          activeSession: null,
+          online,
+          activeSession,
+          sessions,
+          games,
           teams,
           setTeams,
           setGames,
@@ -332,23 +350,36 @@ describe('AppShell materializeChampionshipRound (online)', () => {
   function renderOnlineShell(
     round: ChampionshipRound,
     options?: {
+      online?: boolean;
+      championship?: Championship;
+      rounds?: ChampionshipRound[];
       championshipTeams?: ChampionshipTeam[];
+      activeSession?: Session | null;
+      sessions?: Session[];
+      games?: Game[];
       teams?: Team[];
       setTeams?: SessionContextValue['setTeams'];
+      setGames?: SessionContextValue['setGames'];
+      setSessions?: SessionContextValue['setSessions'];
     },
   ) {
+    const championship = options?.championship ?? baseChampionship;
+    const rounds = options?.rounds ?? [round];
     const championshipTeams = options?.championshipTeams ?? baseTeams;
     mockCommunities.current = [baseCommunity];
-    mockChampionships.online = true;
-    mockChampionships.championships = [baseChampionship];
-    mockChampionships.rawChampionships = [baseChampionship];
+    mockChampionships.online = options?.online ?? true;
+    mockChampionships.championships = [championship];
+    mockChampionships.rawChampionships = [championship];
     mockChampionships.championshipTeams = championshipTeams;
     mockChampionships.rawChampionshipTeams = championshipTeams;
-    mockChampionships.championshipRounds = [round];
-    mockChampionships.rawChampionshipRounds = [round];
+    mockChampionships.championshipRounds = rounds;
+    mockChampionships.rawChampionshipRounds = rounds;
 
     let capturedShell: ShellApi | null = null;
     const setActiveSession = vi.fn();
+    const setTeams = options?.setTeams ?? vi.fn();
+    const setGames = options?.setGames ?? vi.fn();
+    const setSessions = options?.setSessions ?? vi.fn();
     const flush = vi.fn(async () => undefined);
     const refresh = vi.fn(async () => undefined);
 
@@ -356,8 +387,14 @@ describe('AppShell materializeChampionshipRound (online)', () => {
       <QueryClientProvider client={new QueryClient()}>
         <ToastProvider>
           <SessaoOnline
+            online={options?.online ?? true}
+            activeSession={options?.activeSession ?? null}
+            sessions={options?.sessions ?? []}
+            games={options?.games ?? []}
             teams={options?.teams}
-            setTeams={options?.setTeams}
+            setTeams={setTeams}
+            setGames={setGames}
+            setSessions={setSessions}
             setActiveSession={setActiveSession}
             flush={flush}
             refresh={refresh}
@@ -373,6 +410,7 @@ describe('AppShell materializeChampionshipRound (online)', () => {
                     path="/comunidades/:communityId/sessoes/ativa"
                     element={<LocalizacaoAtual />}
                   />
+                  <Route path="/resumo" element={<LocalizacaoAtual />} />
                 </Route>
               </Routes>
             </MemoryRouter>
@@ -384,6 +422,9 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     return {
       getShell: () => capturedShell!,
       setActiveSession,
+      setTeams,
+      setGames,
+      setSessions,
       flush,
       refresh,
     };
@@ -393,6 +434,8 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     mockCommunities.current = [];
     mockChampionships.online = false;
     mockChampionships.refresh.mockClear();
+    mockChampionships.setPlayoffTeams.mockClear();
+    mockChampionships.markRoundMaterialized.mockClear();
     mockChampionships.championships = [];
     mockChampionships.rawChampionships = [];
     mockChampionships.championshipTeams = [];
@@ -496,6 +539,294 @@ describe('AppShell materializeChampionshipRound (online)', () => {
     );
     await waitFor(() => {
       expect(screen.getByTestId('rota').textContent).toBe('/comunidades/comm-1/sessoes/ativa');
+    });
+  });
+
+  it('passa championship.regulation ao materializar rodada com 25/25/15', async () => {
+    mockStartQuickPelada.mockResolvedValueOnce(appOk({ sessionId: 'sess-cloud-reg' }));
+    mockLinkRoundToSessionOnline.mockResolvedValueOnce(appOk(undefined));
+    let createdGames: Game[] = [];
+    const setGames: SessionContextValue['setGames'] = vi.fn((updater) => {
+      createdGames = typeof updater === 'function' ? updater(createdGames) : updater;
+    });
+
+    const regulatedChamp: Championship = {
+      ...baseChampionship,
+      regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+      classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+    };
+
+    const { getShell } = renderOnlineShell(baseRound, {
+      championship: regulatedChamp,
+      setGames,
+    });
+    const result = await getShell().materializeChampionshipRound('r1');
+    expect(result).toEqual(appOk({ sessionId: 'sess-cloud-reg' }));
+    expect(createdGames[0].setTargets).toEqual([25, 25, 15]);
+    expect(createdGames[0].metadata?.maxPoints).toBe(25);
+    expect(createdGames[0].metadata?.tieBreakMethod).toBe('direct_3');
+  });
+
+  it('recordChampionshipRoundWalkover (online) grava WO 2x0 25x0, finaliza sessao, vincula rodada e resolve Semana 9', async () => {
+    mockStartQuickPelada.mockResolvedValueOnce(appOk({ sessionId: 'sess-wo-1' }));
+    mockLinkRoundToSessionOnline.mockResolvedValueOnce(appOk(undefined));
+
+    let sessionsState: Session[] = [
+      {
+        id: 'sess-wo-1',
+        communityId: 'comm-1',
+        name: 'WO',
+        date: '2026-08-04',
+        status: 'players_selected',
+        type: 'tournament',
+        selectedPlayerIds: ['p1', 'p2'],
+        teamIds: [],
+        createdAt: '2026-08-04T00:00:00.000Z',
+        updatedAt: '2026-08-04T00:00:00.000Z',
+      },
+    ];
+    let gamesState: Game[] = [];
+    let teamsState: Team[] = [];
+
+    const setSessions: SessionContextValue['setSessions'] = vi.fn((updater) => {
+      sessionsState = typeof updater === 'function' ? updater(sessionsState) : updater;
+    });
+    const setGames: SessionContextValue['setGames'] = vi.fn((updater) => {
+      gamesState = typeof updater === 'function' ? updater(gamesState) : updater;
+    });
+    const setTeams: SessionContextValue['setTeams'] = vi.fn((updater) => {
+      teamsState = typeof updater === 'function' ? updater(teamsState) : updater;
+    });
+
+    const regulatedChamp: Championship = {
+      ...baseChampionship,
+      regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+      classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+    };
+    const finalRound: ChampionshipRound = {
+      id: 'r-final',
+      cloudId: 'r-final-cloud',
+      championshipId: 'champ-1',
+      round: 9,
+      slotIndex: 2,
+      stage: 'final',
+      teamAId: null,
+      teamBId: null,
+      seedA: 1,
+      seedB: 2,
+      scheduledDate: '2026-10-06T21:05',
+      skipped: false,
+    };
+
+    const { getShell, flush, refresh } = renderOnlineShell(baseRound, {
+      championship: regulatedChamp,
+      rounds: [baseRound, finalRound],
+      sessions: sessionsState,
+      games: gamesState,
+      teams: teamsState,
+      setSessions,
+      setGames,
+      setTeams,
+    });
+
+    const result = await getShell().recordChampionshipRoundWalkover('r1', 't1');
+    expect(result).toEqual(appOk({ sessionId: 'sess-wo-1' }));
+    expect(flush).toHaveBeenCalledTimes(2);
+    expect(mockLinkRoundToSessionOnline).toHaveBeenCalledWith('r1-cloud', 'sess-wo-1');
+    expect(mockChampionships.refresh).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(gamesState[0].status).toBe('walkover');
+    expect(gamesState[0].sets).toEqual([
+      { scoreA: 25, scoreB: 0 },
+      { scoreA: 25, scoreB: 0 },
+    ]);
+    expect(sessionsState[0].status).toBe('finished');
+    expect(mockChampionships.setPlayoffTeams).toHaveBeenCalledWith('champ-1', [
+      { roundId: 'r-final', teamAId: 't1', teamBId: 't2' },
+    ]);
+  });
+
+  it('syncChampionshipPlayoffs so chama setPlayoffTeams quando ha diferenca nos confrontos da final', async () => {
+    const finalRound: ChampionshipRound = {
+      id: 'r-final',
+      cloudId: 'r-final-cloud',
+      championshipId: 'champ-1',
+      round: 9,
+      slotIndex: 2,
+      stage: 'final',
+      teamAId: 't1',
+      teamBId: 't2',
+      seedA: 1,
+      seedB: 2,
+      scheduledDate: '2026-10-06T21:05',
+      skipped: false,
+    };
+    const groupDone: ChampionshipRound = { ...baseRound, sessionId: 's1' };
+    const sessionTeams: Team[] = [
+      makeTeam('st1', 's1', ['p1'], { championshipTeamId: 't1-cloud' }),
+      makeTeam('st2', 's1', ['p2'], { championshipTeamId: 't2-cloud' }),
+    ];
+    const finishedGames: Game[] = [
+      {
+        id: 'g1',
+        sessionId: 's1',
+        type: 'tournament',
+        sequenceNumber: 1,
+        stage: 'group',
+        teamAId: 'st1',
+        teamBId: 'st2',
+        scoreA: 25,
+        scoreB: 10,
+        winnerTeamId: 'st1',
+        loserTeamId: 'st2',
+        status: 'finished',
+        pointIds: [],
+        sets: [
+          { scoreA: 25, scoreB: 10 },
+          { scoreA: 25, scoreB: 10 },
+        ],
+      },
+    ];
+
+    const { getShell } = renderOnlineShell(groupDone, {
+      championship: {
+        ...baseChampionship,
+        regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+        classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+      },
+      rounds: [groupDone, finalRound],
+      teams: sessionTeams,
+      games: finishedGames,
+    });
+
+    const unchanged = await getShell().syncChampionshipPlayoffs('champ-1');
+    expect(unchanged).toEqual(appOk({ updated: false }));
+    expect(mockChampionships.setPlayoffTeams).not.toHaveBeenCalled();
+  });
+
+  it('recordChampionshipRoundWalkover (local) finaliza sessao, marca rodada e resolve Semana 9', async () => {
+    let sessionsState: Session[] = [];
+    let gamesState: Game[] = [];
+    let teamsState: Team[] = [];
+    const setSessions: SessionContextValue['setSessions'] = vi.fn((updater) => {
+      sessionsState = typeof updater === 'function' ? updater(sessionsState) : updater;
+    });
+    const setGames: SessionContextValue['setGames'] = vi.fn((updater) => {
+      gamesState = typeof updater === 'function' ? updater(gamesState) : updater;
+    });
+    const setTeams: SessionContextValue['setTeams'] = vi.fn((updater) => {
+      teamsState = typeof updater === 'function' ? updater(teamsState) : updater;
+    });
+
+    const finalRound: ChampionshipRound = {
+      id: 'r-final',
+      championshipId: 'champ-1',
+      round: 9,
+      slotIndex: 2,
+      stage: 'final',
+      teamAId: null,
+      teamBId: null,
+      seedA: 1,
+      seedB: 2,
+      scheduledDate: '2026-10-06T21:05',
+      skipped: false,
+    };
+
+    const { getShell } = renderOnlineShell(baseRound, {
+      online: false,
+      championship: {
+        ...baseChampionship,
+        regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+        classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+      },
+      rounds: [baseRound, finalRound],
+      setSessions,
+      setGames,
+      setTeams,
+    });
+
+    const res = await getShell().recordChampionshipRoundWalkover('r1', 't2');
+    expect(res.ok).toBe(true);
+    expect(sessionsState[0].status).toBe('finished');
+    expect(gamesState[0].status).toBe('walkover');
+    expect(mockChampionships.markRoundMaterialized).toHaveBeenCalledWith('r1', sessionsState[0].id);
+    expect(mockChampionships.setPlayoffTeams).toHaveBeenCalledWith('champ-1', [
+      { roundId: 'r-final', teamAId: 't2', teamBId: 't1' },
+    ]);
+  });
+
+  it('handleFinishSession resolve Semana 9 automaticamente ao encerrar a ultima rodada classificatoria', async () => {
+    const activeSess: Session = {
+      id: 's1',
+      communityId: 'comm-1',
+      name: 'Rodada Final da Fase Classificatoria',
+      date: '2026-08-04',
+      status: 'active',
+      type: 'tournament',
+      selectedPlayerIds: ['p1', 'p2'],
+      teamIds: ['st1', 'st2'],
+      createdAt: '2026-08-04T00:00:00.000Z',
+      updatedAt: '2026-08-04T00:00:00.000Z',
+    };
+    const groupDone: ChampionshipRound = { ...baseRound, sessionId: 's1' };
+    const finalRound: ChampionshipRound = {
+      id: 'r-final',
+      cloudId: 'r-final-cloud',
+      championshipId: 'champ-1',
+      round: 9,
+      slotIndex: 2,
+      stage: 'final',
+      teamAId: null,
+      teamBId: null,
+      seedA: 1,
+      seedB: 2,
+      scheduledDate: '2026-10-06T21:05',
+      skipped: false,
+    };
+    const sessionTeams: Team[] = [
+      makeTeam('st1', 's1', ['p1'], { championshipTeamId: 't1-cloud' }),
+      makeTeam('st2', 's1', ['p2'], { championshipTeamId: 't2-cloud' }),
+    ];
+    const finishedGames: Game[] = [
+      {
+        id: 'g1',
+        sessionId: 's1',
+        type: 'tournament',
+        sequenceNumber: 1,
+        stage: 'group',
+        teamAId: 'st1',
+        teamBId: 'st2',
+        scoreA: 25,
+        scoreB: 15,
+        winnerTeamId: 'st1',
+        loserTeamId: 'st2',
+        status: 'finished',
+        pointIds: [],
+        sets: [
+          { scoreA: 25, scoreB: 15 },
+          { scoreA: 25, scoreB: 18 },
+        ],
+      },
+    ];
+
+    const { getShell } = renderOnlineShell(groupDone, {
+      championship: {
+        ...baseChampionship,
+        regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+        classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+      },
+      rounds: [groupDone, finalRound],
+      activeSession: activeSess,
+      sessions: [activeSess],
+      teams: sessionTeams,
+      games: finishedGames,
+    });
+
+    getShell().handleFinishSession();
+    await waitFor(() => {
+      expect(mockChampionships.setPlayoffTeams).toHaveBeenCalledWith('champ-1', [
+        { roundId: 'r-final', teamAId: 't1', teamBId: 't2' },
+      ]);
     });
   });
 });

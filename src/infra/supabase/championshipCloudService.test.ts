@@ -680,3 +680,191 @@ test('createRequest sends null defaults for rename_team optional params and quer
   await assert.rejects(() => failing.softDeleteChampionship('c1'), /DB query failed/);
   await assert.rejects(() => failing.setRoundSkipped('r1', false), /DB query failed/);
 });
+
+test('mapChampionshipToDb and mapDbToChampionship round-trip regulation and omit empty objects on read', () => {
+  const regulation = {
+    setTargets: [25, 25, 15],
+    tieBreakMethod: 'direct_3' as const,
+    gamesPerWeek: 2,
+    slotTimes: ['20:00', '21:05'],
+    preventConsecutiveByes: true,
+    includeReserveSlot: true,
+    playoffs: { enabled: true, thirdPlace: true, final: true },
+    standingsRules: [
+      'wins' as const,
+      'classificationPoints' as const,
+      'setAverage' as const,
+      'pointAverage' as const,
+      'headToHead' as const,
+    ],
+    walkoverScore: { setsWon: 2, setPoints: 25 },
+  };
+
+  const dbWithReg = mapChampionshipToDb({ ...championship, regulation }, 'owner-1');
+  assert.deepEqual(dbWithReg.regulation, regulation);
+
+  const mappedWithReg = mapDbToChampionship({ ...dbWithReg, id: 'cloud-champ-1' });
+  assert.deepEqual(mappedWithReg.regulation, regulation);
+
+  const dbLegacy = mapChampionshipToDb(championship, 'owner-1');
+  assert.deepEqual(dbLegacy.regulation, {});
+
+  const mappedLegacy = mapDbToChampionship({ ...dbLegacy, id: 'cloud-champ-1' });
+  assert.equal(mappedLegacy.regulation, undefined);
+});
+
+test('mapChampionshipRoundToDb and mapDbToChampionshipRound support stage, slotIndex, seeds, label and null teams', () => {
+  const finalRound: ChampionshipRound = {
+    ...championshipRound,
+    id: 'local-final',
+    round: 9,
+    slotIndex: 2,
+    stage: 'final',
+    teamAId: null,
+    teamBId: null,
+    seedA: 1,
+    seedB: 2,
+    label: 'Grande Final',
+  };
+
+  const dbFinal = mapChampionshipRoundToDb(finalRound, 'cloud-champ-1', null, null);
+  assert.equal(dbFinal.stage, 'final');
+  assert.equal(dbFinal.slot_index, 2);
+  assert.equal(dbFinal.seed_a, 1);
+  assert.equal(dbFinal.seed_b, 2);
+  assert.equal(dbFinal.label, 'Grande Final');
+  assert.equal(dbFinal.team_a_id, null);
+  assert.equal(dbFinal.team_b_id, null);
+
+  const mappedFinal = mapDbToChampionshipRound({ ...dbFinal, id: 'cloud-final' });
+  assert.equal(mappedFinal.stage, 'final');
+  assert.equal(mappedFinal.slotIndex, 2);
+  assert.equal(mappedFinal.seedA, 1);
+  assert.equal(mappedFinal.seedB, 2);
+  assert.equal(mappedFinal.label, 'Grande Final');
+  assert.equal(mappedFinal.teamAId, null);
+  assert.equal(mappedFinal.teamBId, null);
+
+  const dbLegacy = mapChampionshipRoundToDb(
+    championshipRound,
+    'cloud-champ-1',
+    'cloud-team-a',
+    'cloud-team-b',
+  );
+  assert.equal(dbLegacy.stage, 'group');
+  assert.equal(dbLegacy.slot_index, 1);
+  assert.equal(dbLegacy.seed_a, null);
+  assert.equal(dbLegacy.seed_b, null);
+  assert.equal(dbLegacy.label, null);
+
+  const mappedLegacy = mapDbToChampionshipRound({
+    ...dbLegacy,
+    id: 'cloud-legacy',
+    stage: undefined,
+    slot_index: undefined,
+    seed_a: null,
+    seed_b: null,
+    label: null,
+  });
+  assert.equal(mappedLegacy.stage, 'group');
+  assert.equal(mappedLegacy.slotIndex, 1);
+  assert.equal(mappedLegacy.seedA, undefined);
+  assert.equal(mappedLegacy.seedB, undefined);
+  assert.equal(mappedLegacy.label, undefined);
+});
+
+test('upsertRound accepts null team IDs and setPlayoffTeams calls RPC and maps rows', async () => {
+  const playoffRows = [
+    {
+      championship_id: 'cloud-champ-1',
+      id: 'cloud-r-3rd',
+      local_id: 'local-r-3rd',
+      round: 9,
+      slot_index: 1,
+      stage: 'third_place',
+      seed_a: 3,
+      seed_b: 4,
+      label: 'Disputa de 3º Lugar',
+      team_a_id: 'cloud-t3',
+      team_b_id: 'cloud-t4',
+      scheduled_date: '2026-10-06T20:00',
+      skipped: false,
+      session_id: null,
+      deleted_at: null,
+      updated_at: '2026-09-29T22:00:00.000Z',
+    },
+  ];
+  const assignments = [{ roundId: 'cloud-r-3rd', teamAId: 'cloud-t3', teamBId: 'cloud-t4' }];
+  const { client, rpcCalls } = createFakeClient({
+    rpcData: { set_championship_playoff_teams: playoffRows },
+  });
+  const service = createChampionshipCloudService(client as never);
+
+  const updated = await service.setPlayoffTeams('cloud-champ-1', assignments);
+  assert.deepEqual(rpcCalls, [
+    {
+      fn: 'set_championship_playoff_teams',
+      params: { p_championship_id: 'cloud-champ-1', p_assignments: assignments },
+    },
+  ]);
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].id, 'local-r-3rd');
+  assert.equal(updated[0].stage, 'third_place');
+  assert.equal(updated[0].slotIndex, 1);
+  assert.equal(updated[0].seedA, 3);
+  assert.equal(updated[0].seedB, 4);
+  assert.equal(updated[0].label, 'Disputa de 3º Lugar');
+  assert.equal(updated[0].teamAId, 'cloud-t3');
+  assert.equal(updated[0].teamBId, 'cloud-t4');
+
+  const upsertCalls: Array<Record<string, unknown>> = [];
+  const upsertClient = {
+    from() {
+      const chain: Record<string, unknown> = {
+        upsert(payload: Record<string, unknown>) {
+          upsertCalls.push(payload);
+          return chain;
+        },
+        select() {
+          return chain;
+        },
+        async single() {
+          return {
+            data: { ...upsertCalls[0], id: 'cloud-reserve' },
+            error: null,
+          };
+        },
+      };
+      return chain;
+    },
+    async rpc() {
+      return { data: null, error: new Error('playoff rpc error') };
+    },
+  };
+  const upsertService = createChampionshipCloudService(upsertClient as never);
+  const reserveRound = await upsertService.upsertRound(
+    {
+      ...championshipRound,
+      id: 'local-reserve',
+      stage: 'reserve',
+      slotIndex: 2,
+      label: 'Janela reserva / Jogo das Estrelas',
+      teamAId: null,
+      teamBId: null,
+    },
+    'cloud-champ-1',
+    null,
+    null,
+  );
+  assert.equal(upsertCalls[0].team_a_id, null);
+  assert.equal(upsertCalls[0].team_b_id, null);
+  assert.equal(reserveRound.teamAId, null);
+  assert.equal(reserveRound.teamBId, null);
+  assert.equal(reserveRound.stage, 'reserve');
+  assert.equal(reserveRound.slotIndex, 2);
+
+  await assert.rejects(
+    () => upsertService.setPlayoffTeams('cloud-champ-1', assignments),
+    /playoff rpc error/,
+  );
+});

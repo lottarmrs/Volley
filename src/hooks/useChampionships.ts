@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   createChampionship as buildChampionship,
   type CreateChampionshipInput,
+  type PlayoffAssignment,
 } from '../application/championshipUseCases';
 import { appOk, productError, type AppResult } from '../application/appResult';
 import { generateRoundDates } from '../logic/championship';
@@ -26,6 +27,7 @@ import {
   deleteChampionshipOnline as writeDeleteChampionshipOnline,
   rescheduleRoundOnline as writeRescheduleRoundOnline,
   respondRequestOnline as writeRespondRequestOnline,
+  setPlayoffTeamsOnline as writeSetPlayoffTeamsOnline,
   setRoundSkippedOnline as writeSetRoundSkippedOnline,
   setTeamCourtPositionsOnline as writeSetTeamCourtPositionsOnline,
 } from '../application/championshipWrites';
@@ -563,6 +565,81 @@ export function useChampionships(options: UseChampionshipsOptions = {}) {
     [invalidate, isOnline, rawChampionshipRounds, setRoundSkipped],
   );
 
+  const setPlayoffTeams = useCallback(
+    async (championshipId: string, assignments: PlayoffAssignment[]): Promise<AppResult<void>> => {
+      if (!isOnline) {
+        const championship = localChampionships.find((item) => item.id === championshipId);
+        if (!championship) return productError('not_found', 'Liga não encontrada.');
+        const byRoundId = new Map(assignments.map((item) => [item.roundId, item]));
+        const now = new Date().toISOString();
+        setLocalChampionshipRounds((current) =>
+          current.map((round) => {
+            const next = byRoundId.get(round.id);
+            if (
+              !next ||
+              round.championshipId !== championshipId ||
+              round.sessionId ||
+              (round.stage !== 'third_place' && round.stage !== 'final')
+            ) {
+              return round;
+            }
+            return {
+              ...round,
+              teamAId: next.teamAId,
+              teamBId: next.teamBId,
+              syncStatus: 'pending',
+              updatedAt: now,
+            };
+          }),
+        );
+        return appOk(undefined);
+      }
+
+      const championship = rawChampionships.find((item) => item.id === championshipId);
+      if (!championship) return productError('not_found', 'Liga não encontrada.');
+      if (!championship.cloudId) {
+        return productError('cloud_unavailable', 'A liga ainda não está salva na nuvem.');
+      }
+
+      const cloudAssignments: PlayoffAssignment[] = [];
+      for (const assignment of assignments) {
+        const round = rawChampionshipRounds.find((item) => item.id === assignment.roundId);
+        const teamA = rawChampionshipTeams.find((item) => item.id === assignment.teamAId);
+        const teamB = rawChampionshipTeams.find((item) => item.id === assignment.teamBId);
+        if (!round?.cloudId) {
+          return productError(
+            'cloud_unavailable',
+            'Nem todas as rodadas finais estão salvas na nuvem.',
+          );
+        }
+        if (!teamA?.cloudId || !teamB?.cloudId) {
+          return productError(
+            'cloud_unavailable',
+            'Nem todas as equipes da final estão salvas na nuvem.',
+          );
+        }
+        cloudAssignments.push({
+          roundId: round.cloudId,
+          teamAId: teamA.cloudId,
+          teamBId: teamB.cloudId,
+        });
+      }
+
+      const result = await writeSetPlayoffTeamsOnline(championship.cloudId, cloudAssignments);
+      if (!result.ok) return result;
+      await invalidate();
+      return appOk(undefined);
+    },
+    [
+      invalidate,
+      isOnline,
+      localChampionships,
+      rawChampionshipRounds,
+      rawChampionshipTeams,
+      rawChampionships,
+    ],
+  );
+
   const updateRecurrence = useCallback(
     (championshipId: string, recurrenceRule: Championship['recurrenceRule']) => {
       const championship = localChampionships.find((item) => item.id === championshipId);
@@ -635,6 +712,7 @@ export function useChampionships(options: UseChampionshipsOptions = {}) {
     rescheduleRoundOnline,
     setRoundSkipped,
     setRoundSkippedOnline,
+    setPlayoffTeams,
     updateRecurrence,
   };
 }

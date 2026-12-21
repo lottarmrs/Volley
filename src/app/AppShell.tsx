@@ -46,7 +46,14 @@ import { useCloudSync } from '../hooks/useCloudSync';
 import { useToast } from '../ui/common/useToast';
 
 import { loadSessionDraft, clearSessionDraft, saveSessionDraft } from '../logic/sessionDraft';
-import { Community, CommunityRules, Player, SessionConfig } from '../types';
+import {
+  ChampionshipRound,
+  Community,
+  CommunityRules,
+  Game,
+  Player,
+  SessionConfig,
+} from '../types';
 import {
   STORAGE_KEYS,
   getLocalCacheOwnerId,
@@ -75,9 +82,11 @@ import { AthleteNightReveal } from '../components/player/AthleteNightReveal';
 import { planStartupCloudDownload } from '../application/cloudSyncStartupUseCases';
 import {
   bindMaterializedRoundToSession,
+  buildWalkoverMaterializedRound,
   detachChampionshipTeamBridges,
   materializeRound,
   ensureNoOtherActiveSession,
+  resolveChampionshipPlayoffs,
   resolveRoundSessionOpening,
 } from '../application/championshipUseCases';
 import { linkRoundToSessionOnline } from '../application/championshipWrites';
@@ -426,7 +435,13 @@ export function AppShell() {
       (team) => team.championshipId === championship.id,
     );
     const now = new Date().toISOString();
-    const result = materializeRound(round, roster, championship.communityId, now);
+    const result = materializeRound(
+      round,
+      roster,
+      championship.communityId,
+      now,
+      championship.regulation,
+    );
     if (result.ok === false) return result;
 
     if (sess.online) {
@@ -493,6 +508,167 @@ export function AppShell() {
     sess.setActiveSession(session);
     navigate(paths.sessaoAtiva(championship.communityId));
 
+    return appOk({ sessionId: session.id });
+  };
+
+  const applyPlayoffResolution = async (
+    championshipId: string,
+    overrides?: {
+      rounds?: ChampionshipRound[];
+      sessionTeams?: { id: string; championshipTeamId?: string }[];
+      games?: Game[];
+    },
+  ): Promise<AppResult<{ updated: boolean }>> => {
+    const championship = championships.championships.find((item) => item.id === championshipId);
+    if (!championship) return productError('not_found', 'Liga não encontrada.');
+    const teams = championships.championshipTeams.filter(
+      (item) => item.championshipId === championship.id,
+    );
+    const rounds = (overrides?.rounds ?? championships.championshipRounds).filter(
+      (item) => item.championshipId === championship.id,
+    );
+    const assignments = resolveChampionshipPlayoffs({
+      championship,
+      teams,
+      rounds,
+      sessionTeams: overrides?.sessionTeams ?? sess.teams,
+      games: overrides?.games ?? sess.games,
+    });
+    if (!assignments || assignments.length === 0) return appOk({ updated: false });
+
+    const changed = assignments.filter((assignment) => {
+      const existing = rounds.find((round) => round.id === assignment.roundId);
+      return (
+        !existing ||
+        existing.teamAId !== assignment.teamAId ||
+        existing.teamBId !== assignment.teamBId
+      );
+    });
+    if (changed.length === 0) return appOk({ updated: false });
+
+    const updated = await championships.setPlayoffTeams(championship.id, changed);
+    if (!updated.ok) return updated;
+    return appOk({ updated: true });
+  };
+
+  const syncChampionshipPlayoffs = (championshipId: string) =>
+    applyPlayoffResolution(championshipId);
+
+  const recordChampionshipRoundWalkover = async (
+    roundId: string,
+    winnerChampionshipTeamId: string,
+  ): Promise<AppResult<{ sessionId: string }>> => {
+    const round = championships.championshipRounds.find((item) => item.id === roundId);
+    if (!round) return productError('not_found', 'Rodada da liga não encontrada.');
+    if (round.sessionId) return productError('conflict', 'Esta rodada já virou pelada.');
+    if (round.skipped) {
+      return productError('invalid_input', 'Rodada pulada não pode receber W.O.');
+    }
+
+    const championship = championships.championships.find(
+      (item) => item.id === round.championshipId,
+    );
+    if (!championship) return productError('not_found', 'Liga da rodada não encontrada.');
+
+    const roster = championships.championshipTeams.filter(
+      (team) => team.championshipId === championship.id,
+    );
+    const now = new Date().toISOString();
+    const result = buildWalkoverMaterializedRound({
+      round,
+      teams: roster,
+      communityId: championship.communityId,
+      winnerChampionshipTeamId,
+      now,
+      regulation: championship.regulation,
+    });
+    if (result.ok === false) return result;
+
+    if (sess.online) {
+      if (!round.cloudId) {
+        return productError(
+          'cloud_unavailable',
+          'A rodada ainda não está salva na nuvem. Atualize a página e tente novamente.',
+        );
+      }
+      const resolvedCloudTeamIds = new Map<string, string>();
+      for (const team of result.value.teams) {
+        const cloudId = championships.championshipTeams.find(
+          (ct) => ct.id === team.championshipTeamId,
+        )?.cloudId;
+        if (!cloudId) {
+          return productError(
+            'cloud_unavailable',
+            'Os times da rodada ainda não estão salvos na nuvem. Atualize a página e tente novamente.',
+          );
+        }
+        resolvedCloudTeamIds.set(team.id, cloudId);
+      }
+      const community = comm.communities.find((item) => item.id === championship.communityId);
+      if (!community) return productError('not_found', 'Comunidade da liga não encontrada.');
+      const amarrada = bindMaterializedRoundToSession(result.value, '', now);
+      const criada = await peladaRapidaNoBanco(community, amarrada.playerIds, 'tournament');
+      if (criada.ok === false) return criada;
+      const sessionId = criada.value.sessionId;
+      const rodada = bindMaterializedRoundToSession(result.value, sessionId, now);
+      const timesDaRodada = rodada.teams.map((team) => ({
+        ...team,
+        championshipTeamId: resolvedCloudTeamIds.get(team.id),
+      }));
+      sess.setTeams((current) => [...current, ...timesDaRodada]);
+      sess.setGames((current) => [...current, rodada.game]);
+      sess.setSessions((current) =>
+        current.map((item) => (item.id === sessionId ? { ...item, ...rodada.sessionPatch } : item)),
+      );
+      await sess.flush();
+      sess.setSessions((current) =>
+        current.map((item) =>
+          item.id === sessionId ? { ...item, status: 'finished', updatedAt: now } : item,
+        ),
+      );
+      await sess.flush();
+      const vinculo = await linkRoundToSessionOnline(round.cloudId, sessionId);
+      if (!vinculo.ok) return vinculo;
+      await Promise.all([championships.refresh(), sess.refresh()]);
+      const playoffRes = await applyPlayoffResolution(championship.id, {
+        rounds: championships.championshipRounds.map((item) =>
+          item.id === round.id ? { ...item, sessionId } : item,
+        ),
+        sessionTeams: [...sess.teams, ...timesDaRodada],
+        games: [...sess.games, rodada.game],
+      });
+      if (!playoffRes.ok) toasts.push(playoffRes.error.message, 'error');
+      return appOk({ sessionId });
+    }
+
+    const session = {
+      ...result.value.session,
+      status: 'finished' as const,
+      syncStatus: 'local' as const,
+    };
+    const teams = result.value.teams.map((team) => ({
+      ...team,
+      syncStatus: 'local' as const,
+      updatedAt: now,
+    }));
+    const game = {
+      ...result.value.game,
+      syncStatus: 'local' as const,
+      updatedAt: now,
+    };
+
+    sess.setSessions((current) => [...current, session]);
+    sess.setTeams((current) => [...current, ...teams]);
+    sess.setGames((current) => [...current, game]);
+    championships.markRoundMaterialized(round.id, session.id);
+    const playoffRes = await applyPlayoffResolution(championship.id, {
+      rounds: championships.championshipRounds.map((item) =>
+        item.id === round.id ? { ...item, sessionId: session.id } : item,
+      ),
+      sessionTeams: [...sess.teams, ...teams],
+      games: [...sess.games, game],
+    });
+    if (!playoffRes.ok) toasts.push(playoffRes.error.message, 'error');
     return appOk({ sessionId: session.id });
   };
 
@@ -589,6 +765,7 @@ export function AppShell() {
   // segunda pergunta seguida, no exato momento em que a pelada acabou.
   const handleFinishSession = () => {
     if (!sess.activeSession) return;
+    const finishedSessionId = sess.activeSession.id;
 
     try {
       const result = buildFinishedSessionResult({
@@ -643,6 +820,18 @@ export function AppShell() {
       // Trigger modal reveal queue if any
       if (itemsToReveal.length > 0) {
         setRevealQueue(itemsToReveal);
+      }
+
+      const linkedRound = championships.championshipRounds.find(
+        (item) => item.sessionId === finishedSessionId,
+      );
+      if (linkedRound) {
+        void applyPlayoffResolution(linkedRound.championshipId, {
+          games: result.updatedGames,
+          sessionTeams: sess.teams,
+        }).then((playoffRes) => {
+          if (!playoffRes.ok) toasts.push(playoffRes.error.message, 'error');
+        });
       }
 
       navigate(paths.resumo);
@@ -768,6 +957,8 @@ export function AppShell() {
     handleFinishSession,
     createSessionFromCommunity,
     materializeChampionshipRound,
+    recordChampionshipRoundWalkover,
+    syncChampionshipPlayoffs,
     openChampionshipRoundSession,
     deleteChampionshipAggregate,
     deleteCommunityAggregate,

@@ -17,6 +17,7 @@ export function mapChampionshipToDb(local: Championship, ownerId: string): DbRec
     name: local.name,
     format: local.format,
     classification_points: local.classificationPoints || {},
+    regulation: local.regulation || {},
     recurrence_days_of_week: local.recurrenceRule.daysOfWeek,
     recurrence_time: local.recurrenceRule.time,
     recurrence_start_date: local.recurrenceRule.startDate,
@@ -35,6 +36,7 @@ export function mapDbToChampionship(db: DbRecord): Championship {
     name: db.name,
     format: db.format,
     classificationPoints: db.classification_points || {},
+    regulation: db.regulation && Object.keys(db.regulation).length > 0 ? db.regulation : undefined,
     recurrenceRule: {
       daysOfWeek: db.recurrence_days_of_week || [],
       time: db.recurrence_time,
@@ -89,12 +91,17 @@ export function mapDbToChampionshipTeam(db: DbRecord): ChampionshipTeam {
 export function mapChampionshipRoundToDb(
   local: ChampionshipRound,
   championshipCloudId: string,
-  teamACloudId: string,
-  teamBCloudId: string,
+  teamACloudId: string | null,
+  teamBCloudId: string | null,
 ): DbRecord {
   return {
     championship_id: championshipCloudId,
     round: local.round,
+    stage: local.stage || 'group',
+    slot_index: local.slotIndex ?? 1,
+    seed_a: local.seedA ?? null,
+    seed_b: local.seedB ?? null,
+    label: local.label ?? null,
     team_a_id: teamACloudId,
     team_b_id: teamBCloudId,
     scheduled_date: local.scheduledDate,
@@ -111,8 +118,13 @@ export function mapDbToChampionshipRound(db: DbRecord): ChampionshipRound {
     id: db.local_id || db.id,
     championshipId: db.championship_id,
     round: db.round,
-    teamAId: db.team_a_id,
-    teamBId: db.team_b_id,
+    stage: db.stage || 'group',
+    slotIndex: db.slot_index ?? 1,
+    seedA: db.seed_a ?? undefined,
+    seedB: db.seed_b ?? undefined,
+    label: db.label ?? undefined,
+    teamAId: db.team_a_id ?? null,
+    teamBId: db.team_b_id ?? null,
     scheduledDate: db.scheduled_date,
     skipped: db.skipped,
     sessionId: db.session_id || undefined,
@@ -241,8 +253,8 @@ export function createChampionshipCloudService(client: ChampionshipCloudClient =
     async upsertRound(
       local: ChampionshipRound,
       championshipCloudId: string,
-      teamACloudId: string,
-      teamBCloudId: string,
+      teamACloudId: string | null,
+      teamBCloudId: string | null,
     ): Promise<ChampionshipRound> {
       const { data, error } = await client
         .from('championship_rounds')
@@ -254,6 +266,18 @@ export function createChampionshipCloudService(client: ChampionshipCloudClient =
 
       if (error) throw error;
       return mapDbToChampionshipRound(data);
+    },
+
+    async setPlayoffTeams(
+      championshipCloudId: string,
+      assignments: { roundId: string; teamAId: string; teamBId: string }[],
+    ): Promise<ChampionshipRound[]> {
+      const { data, error } = await client.rpc('set_championship_playoff_teams', {
+        p_championship_id: championshipCloudId,
+        p_assignments: assignments,
+      });
+      if (error) throw error;
+      return (data || []).map(mapDbToChampionshipRound);
     },
 
     async softDeleteChampionship(championshipCloudId: string): Promise<void> {

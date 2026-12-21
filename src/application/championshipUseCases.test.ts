@@ -4,6 +4,8 @@ import {
   createChampionship,
   getSeasonStandings,
   materializeRound,
+  buildWalkoverMaterializedRound,
+  resolveChampionshipPlayoffs,
   bindMaterializedRoundToSession,
   getSeasonAwards,
   detachChampionshipTeamBridges,
@@ -11,7 +13,11 @@ import {
   resolveRoundSessionOpening,
   ensureNoOtherActiveSession,
 } from './championshipUseCases';
-import type { ChampionshipRound, ChampionshipTeam, Game, PointEvent } from '../types';
+import {
+  PRESET_LEAGUE_9_WEEKS_POINTS,
+  PRESET_LEAGUE_9_WEEKS_REGULATION,
+} from '../logic/championshipSchedule';
+import type { Championship, ChampionshipRound, ChampionshipTeam, Game, PointEvent } from '../types';
 import { makePlayer, makeGame, makeTeam, makeSession } from '../test/fixtures';
 import { mapDbToGame, mapGameToDb } from '../infra/supabase/operationalCloudService';
 
@@ -526,4 +532,398 @@ test('a rodada materializada amarra times, jogo e regras a pelada criada no banc
     teamIds: ['t1', 't2'],
     status: 'active',
   });
+});
+
+// ─── Cycle 2: regulamento 25/25/15, W.O. e resolução da Semana 9 ──────────
+
+test('createChampionship delegates to generateChampionshipSchedule for 9-week preset with 6 teams', () => {
+  const result = createChampionship({
+    communityId: 'community-1',
+    name: 'Liga 9 Semanas',
+    format: 'round_robin',
+    classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+    regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+    recurrenceRule: {
+      daysOfWeek: [2],
+      time: '20:00',
+      startDate: '2026-08-04',
+      endDate: null,
+    },
+    teams: ['t1', 't2', 't3', 't4', 't5', 't6'].map((id) => ({
+      id,
+      name: `Time ${id.toUpperCase()}`,
+      playerIds: [`${id}-p1`],
+    })),
+  });
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.deepEqual(result.value.championship.regulation, PRESET_LEAGUE_9_WEEKS_REGULATION);
+  assert.equal(result.value.championship.classificationPoints.win20, 3);
+  assert.equal(result.value.championship.classificationPoints.win21, 2);
+  assert.equal(result.value.championship.classificationPoints.loss12, 1);
+  assert.equal(result.value.championship.classificationPoints.loss02, 0);
+
+  const groupRounds = result.value.rounds.filter((r) => r.stage === 'group');
+  const reserveRounds = result.value.rounds.filter((r) => r.stage === 'reserve');
+  const thirdPlaceRounds = result.value.rounds.filter((r) => r.stage === 'third_place');
+  const finalRounds = result.value.rounds.filter((r) => r.stage === 'final');
+
+  assert.equal(groupRounds.length, 15);
+  assert.equal(reserveRounds.length, 1);
+  assert.equal(reserveRounds[0].round, 8);
+  assert.equal(reserveRounds[0].slotIndex, 2);
+  assert.equal(reserveRounds[0].teamAId, null);
+  assert.equal(reserveRounds[0].teamBId, null);
+
+  assert.equal(thirdPlaceRounds.length, 1);
+  assert.equal(thirdPlaceRounds[0].round, 9);
+  assert.equal(thirdPlaceRounds[0].seedA, 3);
+  assert.equal(thirdPlaceRounds[0].seedB, 4);
+
+  assert.equal(finalRounds.length, 1);
+  assert.equal(finalRounds[0].round, 9);
+  assert.equal(finalRounds[0].seedA, 1);
+  assert.equal(finalRounds[0].seedB, 2);
+});
+
+test('createChampionship propagates scheduler error when preventConsecutiveByes is infeasible', () => {
+  const result = createChampionship({
+    communityId: 'community-1',
+    name: 'Liga Inviável',
+    format: 'round_robin',
+    classificationPoints: { win: 3, loss: 0 },
+    regulation: {
+      gamesPerWeek: 1,
+      preventConsecutiveByes: true,
+    },
+    recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-04', endDate: null },
+    teams: ['t1', 't2', 't3', 't4'].map((id) => ({ id, name: id, playerIds: [`${id}-p`] })),
+  });
+
+  assert.equal(result.ok, false);
+  if (result.ok) return;
+  assert.equal(result.error.kind === 'product' && result.error.code, 'invalid_input');
+  assert.match(result.error.message, /folgas consecutivas/i);
+});
+
+test('materializeRound refuses reserve and playoff rounds without teams using exact messages', () => {
+  const teamA = championshipTeam({ id: 't1', name: 'A' });
+  const teamB = championshipTeam({ id: 't2', name: 'B' });
+
+  const reserveResult = materializeRound(
+    championshipRound({ stage: 'reserve', teamAId: null, teamBId: null }),
+    [teamA, teamB],
+    'community-1',
+    '2026-08-04T00:00:00.000Z',
+  );
+  assert.equal(reserveResult.ok, false);
+  if (!reserveResult.ok) {
+    assert.equal(
+      reserveResult.error.message,
+      'Defina as duas equipes antes de iniciar a partida da janela reserva.',
+    );
+  }
+
+  for (const stage of ['third_place', 'final'] as const) {
+    const playoffResult = materializeRound(
+      championshipRound({ stage, teamAId: null, teamBId: null, seedA: 1, seedB: 2 }),
+      [teamA, teamB],
+      'community-1',
+      '2026-08-04T00:00:00.000Z',
+    );
+    assert.equal(playoffResult.ok, false);
+    if (!playoffResult.ok) {
+      assert.equal(
+        playoffResult.error.message,
+        'Os confrontos da fase final serão definidos ao concluir a fase classificatória.',
+      );
+    }
+  }
+});
+
+test('materializeRound applies regulation setTargets, tieBreakMethod, maxPoints and round stage', () => {
+  const teamA = championshipTeam({ id: 't1', name: 'A', playerIds: ['p1'] });
+  const teamB = championshipTeam({ id: 't2', name: 'B', playerIds: ['p2'] });
+
+  const result = materializeRound(
+    championshipRound({ stage: 'final', teamAId: 't1', teamBId: 't2', seedA: 1, seedB: 2 }),
+    [teamA, teamB],
+    'community-1',
+    '2026-08-04T00:00:00.000Z',
+    { setTargets: [25, 25, 15], tieBreakMethod: 'win_by_2' },
+  );
+
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.value.session.config?.maxPoints, 25);
+  assert.equal(result.value.session.config?.tieBreakMethod, 'win_by_2');
+  assert.deepEqual(result.value.game.setTargets, [25, 25, 15]);
+  assert.equal(result.value.game.stage, 'final');
+  assert.equal(result.value.game.metadata?.maxPoints, 25);
+  assert.equal(result.value.game.metadata?.tieBreakMethod, 'win_by_2');
+  assert.equal(result.value.game.metadata?.hardPointCap, null);
+});
+
+test('buildWalkoverMaterializedRound builds a finished session and multi-set 25x0 walkover game', () => {
+  const teamA = championshipTeam({ id: 't1', name: 'A', playerIds: ['p1'] });
+  const teamB = championshipTeam({ id: 't2', name: 'B', playerIds: ['p2'] });
+  const round = championshipRound({ stage: 'group', teamAId: 't1', teamBId: 't2' });
+
+  const invalid = buildWalkoverMaterializedRound({
+    round,
+    teams: [teamA, teamB],
+    communityId: 'community-1',
+    winnerChampionshipTeamId: 't-outside',
+    now: '2026-08-04T20:00:00.000Z',
+    regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+  });
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) {
+    assert.equal(invalid.error.message, 'A equipe vencedora precisa fazer parte desta rodada.');
+  }
+
+  const ok = buildWalkoverMaterializedRound({
+    round,
+    teams: [teamA, teamB],
+    communityId: 'community-1',
+    winnerChampionshipTeamId: 't2',
+    now: '2026-08-04T20:00:00.000Z',
+    regulation: { setTargets: [25, 25, 15], tieBreakMethod: 'direct_3' },
+  });
+  assert.equal(ok.ok, true);
+  if (!ok.ok) return;
+
+  const matB = ok.value.teams.find((t) => t.championshipTeamId === 't2')!;
+  assert.equal(ok.value.session.status, 'finished');
+  assert.equal(ok.value.game.status, 'walkover');
+  assert.equal(ok.value.game.winnerTeamId, matB.id);
+  assert.deepEqual(ok.value.game.sets, [
+    { scoreA: 0, scoreB: 25 },
+    { scoreA: 0, scoreB: 25 },
+  ]);
+  assert.equal(ok.value.game.scoreA, 0);
+  assert.equal(ok.value.game.scoreB, 25);
+});
+
+test('resolveChampionshipPlayoffs waits for all qualifying group games and orders by CBV standings', () => {
+  const champ: Championship = {
+    id: 'c1',
+    communityId: 'comm-1',
+    name: 'Liga CBV',
+    format: 'round_robin',
+    classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+    regulation: PRESET_LEAGUE_9_WEEKS_REGULATION,
+    recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-04', endDate: null },
+    createdAt: '2026-08-01T00:00:00.000Z',
+    updatedAt: '2026-08-01T00:00:00.000Z',
+  };
+  const teams = ['t1', 't2', 't3', 't4'].map((id) =>
+    championshipTeam({ id, cloudId: `${id}-cloud`, championshipId: 'c1', name: id }),
+  );
+  const groupRounds: ChampionshipRound[] = [
+    championshipRound({
+      id: 'g1',
+      round: 1,
+      stage: 'group',
+      teamAId: 't1',
+      teamBId: 't2',
+      sessionId: 's1',
+    }),
+    championshipRound({
+      id: 'g2',
+      round: 1,
+      stage: 'group',
+      teamAId: 't3',
+      teamBId: 't4',
+      sessionId: 's2',
+    }),
+  ];
+  const playoffRounds: ChampionshipRound[] = [
+    championshipRound({
+      id: 'pf-final',
+      round: 9,
+      slotIndex: 2,
+      stage: 'final',
+      teamAId: null,
+      teamBId: null,
+      seedA: 1,
+      seedB: 2,
+    }),
+    championshipRound({
+      id: 'pf-3rd',
+      round: 9,
+      slotIndex: 1,
+      stage: 'third_place',
+      teamAId: null,
+      teamBId: null,
+      seedA: 3,
+      seedB: 4,
+    }),
+  ];
+  const sessionTeams = [
+    { id: 'st1', championshipTeamId: 't1-cloud' },
+    { id: 'st2', championshipTeamId: 't2-cloud' },
+    { id: 'st3', championshipTeamId: 't3-cloud' },
+    { id: 'st4', championshipTeamId: 't4-cloud' },
+  ];
+  const games: Game[] = [
+    makeGame('game-1', 's1', {
+      stage: 'group',
+      teamAId: 'st1',
+      teamBId: 'st2',
+      winnerTeamId: 'st1',
+      loserTeamId: 'st2',
+      status: 'finished',
+      sets: [
+        { scoreA: 25, scoreB: 18 },
+        { scoreA: 25, scoreB: 20 },
+      ],
+    }),
+    makeGame('game-2', 's2', {
+      stage: 'group',
+      teamAId: 'st3',
+      teamBId: 'st4',
+      winnerTeamId: 'st3',
+      loserTeamId: 'st4',
+      status: 'scheduled',
+    }),
+  ];
+
+  // Unfinished s2 -> null
+  assert.equal(
+    resolveChampionshipPlayoffs({
+      championship: champ,
+      teams,
+      rounds: [...groupRounds, ...playoffRounds],
+      sessionTeams,
+      games,
+    }),
+    null,
+  );
+
+  // s2 finished via walkover, t3 beats t4 2x0 (25x0, 25x0) -> SA = Inf, PA = Inf => t3 1st, t1 2nd, t2 3rd, t4 4th
+  const resolvedGames: Game[] = [
+    games[0],
+    makeGame('game-2', 's2', {
+      stage: 'group',
+      teamAId: 'st3',
+      teamBId: 'st4',
+      winnerTeamId: 'st3',
+      loserTeamId: 'st4',
+      status: 'walkover',
+      sets: [
+        { scoreA: 25, scoreB: 0 },
+        { scoreA: 25, scoreB: 0 },
+      ],
+    }),
+  ];
+
+  const assignments = resolveChampionshipPlayoffs({
+    championship: champ,
+    teams,
+    rounds: [...groupRounds, ...playoffRounds],
+    sessionTeams,
+    games: resolvedGames,
+  });
+  assert.deepEqual(assignments, [
+    { roundId: 'pf-3rd', teamAId: 't2', teamBId: 't4' },
+    { roundId: 'pf-final', teamAId: 't3', teamBId: 't1' },
+  ]);
+
+  // No open playoff rounds -> null
+  assert.equal(
+    resolveChampionshipPlayoffs({
+      championship: champ,
+      teams,
+      rounds: [...groupRounds, ...playoffRounds.map((r) => ({ ...r, sessionId: `done-${r.id}` }))],
+      sessionTeams,
+      games: resolvedGames,
+    }),
+    null,
+  );
+});
+
+test('getSeasonStandings forwards standingsRules and getSeasonAwards excludes reserve and walkover point events', () => {
+  const players = [makePlayer('p1'), makePlayer('p2'), makePlayer('p3')];
+  const championshipTeams = [
+    championshipTeam({ id: 'ct1', name: 'A', playerIds: ['p1'] }),
+    championshipTeam({ id: 'ct2', name: 'B', playerIds: ['p2'] }),
+    championshipTeam({ id: 'ct3', name: 'C', playerIds: ['p3'] }),
+  ];
+  const sessionTeams = [
+    { id: 'st1', championshipTeamId: 'ct1' },
+    { id: 'st2', championshipTeamId: 'ct2' },
+    { id: 'st3', championshipTeamId: 'ct3' },
+  ];
+  const games: Game[] = [
+    makeGame('g-group', 's1', {
+      stage: 'group',
+      teamAId: 'st1',
+      teamBId: 'st2',
+      winnerTeamId: 'st1',
+      loserTeamId: 'st2',
+      status: 'finished',
+      sets: [
+        { scoreA: 25, scoreB: 20 },
+        { scoreA: 25, scoreB: 22 },
+      ],
+    }),
+    makeGame('g-wo', 's2', {
+      stage: 'group',
+      teamAId: 'st3',
+      teamBId: 'st2',
+      winnerTeamId: 'st3',
+      loserTeamId: 'st2',
+      status: 'walkover',
+      sets: [
+        { scoreA: 25, scoreB: 0 },
+        { scoreA: 25, scoreB: 0 },
+      ],
+    }),
+    makeGame('g-res', 's3', {
+      stage: 'reserve',
+      teamAId: 'st1',
+      teamBId: 'st2',
+      winnerTeamId: 'st2',
+      loserTeamId: 'st1',
+      status: 'finished',
+    }),
+  ];
+
+  const standings = getSeasonStandings({
+    championshipTeamIds: ['ct1', 'ct2', 'ct3'],
+    classificationPoints: { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+    standingsRules: PRESET_LEAGUE_9_WEEKS_REGULATION.standingsRules,
+    sessionTeams,
+    games,
+  });
+  assert.equal(standings[0].teamId, 'ct3');
+  assert.equal(standings[0].pointAverage, Infinity);
+  assert.equal(standings[1].teamId, 'ct1');
+  assert.equal(standings[2].teamId, 'ct2');
+
+  const events: PointEvent[] = [
+    pointEvent({ id: 'e1', gameId: 'g-group', playerId: 'p1', skill: 'ataque' }),
+    pointEvent({ id: 'e2', gameId: 'g-wo', playerId: 'p3', skill: 'ataque' }),
+    pointEvent({ id: 'e3', gameId: 'g-wo', playerId: 'p3', skill: 'ataque' }),
+    pointEvent({ id: 'e4', gameId: 'g-res', playerId: 'p2', skill: 'ataque' }),
+    pointEvent({ id: 'e5', gameId: 'g-res', playerId: 'p2', skill: 'ataque' }),
+    pointEvent({ id: 'e6', gameId: 'g-res', playerId: 'p2', skill: 'ataque' }),
+  ];
+
+  const awards = getSeasonAwards(
+    events,
+    players,
+    sessionTeams,
+    ['ct1', 'ct2', 'ct3'],
+    { ...PRESET_LEAGUE_9_WEEKS_POINTS },
+    games,
+    championshipTeams,
+    PRESET_LEAGUE_9_WEEKS_REGULATION.standingsRules,
+  );
+  assert.equal(awards.mvp?.playerId, 'p1');
+  assert.equal(awards.awards.attack?.playerId, 'p1');
+  assert.equal(awards.topScorers.length, 1);
+  assert.equal(awards.topScorers[0].playerId, 'p1');
 });

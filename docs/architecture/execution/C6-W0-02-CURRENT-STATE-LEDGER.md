@@ -52,7 +52,7 @@ Inventoried entities: **31**.
 - `self evaluations` — Descontinuada em 2026-09-28 (spec ficha-do-atleta); a tabela self_evaluations fica sem escrita.
 - `best divisions cache` — Read only by the migration importer; no production writer. N2.22 lists legacy best-division mirrors as RETIRE. Removal candidate with zero live readers.
 - `selected division index` — Dead key: no reader or writer anywhere in src, including the migration importer. Only the clearLocalDomainCache sweep touches it. Strongest W14 removal candidate.
-- `sync issue ledger` — Diagnostic surface for the generic sync it reports on; retires with syncService.
+- `sync issue ledger` — syncIssueLedger.ts was retired along with syncService.ts in Part 5 (2026-12-21); only the STORAGE_KEYS.syncIssueLedger constant remains frozen under AF-FREEZE-007 until final localStorage cleanup.
 
 # 3. Inventory
 
@@ -64,10 +64,10 @@ Inventoried entities: **31**.
 | Payload key | `communities` |
 | Local storage key | `communities` |
 | Cloud table / RPC | `communities`<br>`rpc:set_community_visibility`<br>`rpc:search_public_communities` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/communityCloudService.ts`<br>`hooks/useCommunities.ts` |
+| Legacy writers | `infra/supabase/communityCloudService.ts`<br>`hooks/useCommunities.ts` |
 | Legacy readers | `hooks/useCommunities.ts`<br>`application/localCommunityUseCases.ts`<br>`logic/migrations.ts` |
-| Current authority | Split: browser writes localStorage and pushes to cloud; neither side is authoritative. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [comunidades, userId] and useCommunityRealtime; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | Parent of nearly everything: 29 child FKs cascade from communities(id). |
 | Target owner | `N2.03-communities` |
@@ -85,10 +85,10 @@ Community delete cascades to sessions, games, point_events, reports, championshi
 | Payload key | `players` |
 | Local storage key | `players` |
 | Cloud table / RPC | `players`<br>`rpc:find_player_by_username` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/playerCloudService.ts`<br>`hooks/usePlayers.ts` |
+| Legacy writers | `infra/supabase/playerCloudService.ts`<br>`hooks/usePlayers.ts` |
 | Legacy readers | `hooks/usePlayers.ts`<br>`application/localPlayerUseCases.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud; local edits win on newer updatedAt. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. Additional semantic-key fallback matching by normalized name. |
+| Current authority | Online via TanStack Query [atletas, userId] and useCommunityRealtime; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | players(id) cascades to evaluations, self_evaluations, avatar proposals, claim codes, career_events; restrict from identity claims/aliases. |
 | Target owner | `N2.02-identity-players` |
@@ -106,10 +106,10 @@ Player is the sports identity and must stay distinct from User and Participant (
 | Payload key | `rules` |
 | Local storage key | `communityRules` |
 | Cloud table / RPC | `community_rules` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/communityRulesCloudService.ts`<br>`hooks/useCommunityRules.ts` |
+| Legacy writers | `infra/supabase/communityRulesCloudService.ts`<br>`hooks/useCommunityRules.ts` |
 | Legacy readers | `hooks/useCommunityRules.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [regras, userId] and useCommunityRealtime; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | community_rules -> communities(id) cascade. |
 | Target owner | `N2.03-communities` |
@@ -127,10 +127,10 @@ Community defaults must never rewrite existing Session history (GINV-COM-003).
 | Payload key | `templates` |
 | Local storage key | `whatsAppListTemplates` |
 | Cloud table / RPC | `whatsapp_list_templates` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/whatsappTemplateCloudService.ts`<br>`hooks/useWhatsAppListTemplates.ts` |
+| Legacy writers | `infra/supabase/whatsappTemplateCloudService.ts`<br>`hooks/useWhatsAppListTemplates.ts` |
 | Legacy readers | `hooks/useWhatsAppListTemplates.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | whatsapp_list_templates -> communities(id) cascade. |
 | Target owner | `N2.10-notifications` |
@@ -209,10 +209,10 @@ Retired from generic syncService in Ciclo 1. ChampionshipRound is the current st
 | Payload key | `sessions` |
 | Local storage key | `sessions` |
 | Cloud table / RPC | `sessions`<br>`rpc:claim_session_ownership`<br>`rpc:transfer_session_ownership` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `hooks/useSessions.ts`<br>`application/sessionLifecycleUseCases.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud; ownership claim/transfer exists as RPC but merge is still generic. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [peladas, userId], sessionWrites and semantic target commands; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | sessions -> communities(id) cascade; parent of teams/games/point_events/reports (cascade). |
 | Target owner | `N2.04-sessions` |
@@ -230,10 +230,10 @@ Carries legacy selectedPlayerIds/teamIds ID arrays (AF-TRANS-002, GINV-DATA-003)
 | Payload key | `teams` |
 | Local storage key | `teams` |
 | Cloud table / RPC | `teams` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `hooks/useSessions.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | teams -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.06-team-formation` |
@@ -251,10 +251,10 @@ Target replaces ad hoc Team lists with TeamDraw bound to a RosterRevision (GINV-
 | Payload key | `games` |
 | Local storage key | `games` |
 | Cloud table / RPC | `games` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useLiveSession.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useLiveSession.ts` |
 | Legacy readers | `hooks/useSessions.ts`<br>`hooks/useLiveSession.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud with mutable score on the row. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites with mutable score on the row; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | games -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.07-live-match` |
@@ -272,10 +272,10 @@ Mutable Game score plus LWW is the exact pattern GINV-MATCH-002/003 forbid; targ
 | Payload key | `pointEvents` |
 | Local storage key | `points` |
 | Cloud table / RPC | `point_events` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useLiveSession.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useLiveSession.ts` |
 | Legacy readers | `hooks/useLiveSession.ts`<br>`logic/reports.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud; client-generated ordering. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; scoring locks offline with an account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | point_events -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.07-live-match` |
@@ -293,10 +293,10 @@ Closest current analogue of MatchEvent. N2.22 requires a dedicated reconciliatio
 | Payload key | `gameReports` |
 | Local storage key | `gameReports` |
 | Cloud table / RPC | `game_reports` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `logic/reports.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | game_reports -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.09-history-statistics` |
@@ -314,10 +314,10 @@ Reports are separate from factual statistics and from subjective evaluations (GI
 | Payload key | `sessionReports` |
 | Local storage key | `sessionReports` |
 | Cloud table / RPC | `session_reports` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useSessions.ts` |
 | Legacy readers | `logic/reports.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | session_reports -> communities(id) cascade, sessions(id) cascade. |
 | Target owner | `N2.09-history-statistics` |
@@ -333,10 +333,10 @@ Reports are separate from factual statistics and from subjective evaluations (GI
 | Payload key | `presenceRecords` |
 | Local storage key | `communityPresence` |
 | Cloud table / RPC | `community_presence` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useCommunityPresence.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useCommunityPresence.ts` |
 | Legacy readers | `hooks/useCommunityPresence.ts`<br>`logic/communityPresence.ts`<br>`logic/migrations.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Dedicated mergePresenceRecords: unions item lists by player/guest key, then picks the newer updatedAt for the envelope. |
+| Current authority | Online via TanStack Query [presenca, userId], presenceWrites and useCommunityRealtime; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | community_presence -> communities(id) cascade. |
 | Target owner | `N2.05-registration` |
@@ -354,10 +354,10 @@ Current stand-in for Registration. Target Registration is server-authoritative w
 | Payload key | `drafts` |
 | Local storage key | `whatsAppListDrafts` |
 | Cloud table / RPC | `whatsapp_list_drafts` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/operationalCloudService.ts`<br>`hooks/useWhatsAppListTemplates.ts` |
+| Legacy writers | `infra/supabase/operationalCloudService.ts`<br>`hooks/useWhatsAppListTemplates.ts` |
 | Legacy readers | `hooks/useWhatsAppListTemplates.ts`<br>`logic/whatsappList.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; localStorage only without account. |
+| Current merge | Server-authoritative in online mode via TanStack Query; localStorage only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | whatsapp_list_drafts -> communities(id) cascade. |
 | Target owner | `N2.10-notifications` |
@@ -375,10 +375,10 @@ N2.22 classifies structured drafts as IndexedDB candidates.
 | Payload key | — |
 | Local storage key | — |
 | Cloud table / RPC | `community_players` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/communityPlayerCloudService.ts` |
+| Legacy writers | `infra/supabase/communityPlayerCloudService.ts` |
 | Legacy readers | `application/communityPlayerSearchUseCases.ts`<br>`hooks/useCommunities.ts` |
-| Current authority | Cloud table, reconciled from the merged local payload during syncNow. |
-| Current merge | Orphan relations deleted during upload only when the payload represents merged state. |
+| Current authority | Cloud table read and written directly online via TanStack Query; syncService retired in Part 5. |
+| Current merge | Server-authoritative in online mode. |
 | Lifecycle fields | `created_at`<br>`updated_at` |
 | FK / delete | community_players -> communities(id) cascade, players(id) cascade. |
 | Target owner | `N2.03-communities` |
@@ -417,7 +417,7 @@ Closest current surface to the target model: already RPC-mediated. JoinRequest i
 | Payload key | — |
 | Local storage key | — |
 | Cloud table / RPC | `player_evaluations` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/playerEvaluationCloudService.ts` |
+| Legacy writers | `infra/supabase/playerEvaluationCloudService.ts` |
 | Legacy readers | `logic/playerEvaluations.ts`<br>`logic/rating.ts` |
 | Current authority | Cloud table with RLS restricted to owner/admin roles. |
 | Current merge | Latest evaluation per evaluator selected by updatedAt in logic/playerEvaluations.ts. |
@@ -644,18 +644,18 @@ Migrated online in Ciclo 1 via RPCs (ADR-OFF-004); localStorage remains only for
 | Payload key | — |
 | Local storage key | `syncIssueLedger` |
 | Cloud table / RPC | — |
-| Legacy writers | `logic/syncIssueLedger.ts` |
-| Legacy readers | `logic/syncIssueLedger.ts` |
-| Current authority | Local device only. |
+| Legacy writers | — |
+| Legacy readers | — |
+| Current authority | None. Runtime module retired with syncService.ts. |
 | Current merge | None. |
 | Lifecycle fields | — |
 | FK / delete | n/a |
 | Target owner | `N2.22-migration-strangler` |
 | Target wave | `W13` |
 | Migration class | `RETIRE` |
-| Remaining surfaces | `app/AppShell.tsx` |
+| Remaining surfaces | — |
 
-Diagnostic surface for the generic sync it reports on; retires with syncService.
+syncIssueLedger.ts was retired along with syncService.ts in Part 5 (2026-12-21); only the STORAGE_KEYS.syncIssueLedger constant remains frozen under AF-FREEZE-007 until final localStorage cleanup.
 
 ## active community id
 

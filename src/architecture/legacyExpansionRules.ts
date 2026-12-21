@@ -18,17 +18,8 @@ export const legacyExpansionRules: readonly LegacyExpansionRule[] = [
     exclude: [],
     pattern: /from\s+['"][^'"]*\/syncService['"]|\bLocalSyncPayload\b|\bOperationalSyncPayload\b/,
     rationale:
-      'ADR-OFF-003 retires generic bidirectional domain sync; GINV-AUTH-001 forbids a second authority. Retired by C6 W13.',
-    baseline: {
-      'src/application/cloudSyncPayload.ts': 4,
-      'src/application/cloudSyncUseCases.test.ts': 2,
-      'src/application/cloudSyncUseCases.ts': 11,
-      'src/hooks/useCloudSync.spec.tsx': 5,
-      'src/hooks/useCloudSync.ts': 5,
-      'src/infra/supabase/operationalCloudService.ts': 2,
-      'src/infra/supabase/syncService.test.ts': 4,
-      'src/infra/supabase/syncService.ts': 14,
-    },
+      'ADR-OFF-003 retires generic bidirectional domain sync; GINV-AUTH-001 forbids a second authority. Retired in Part 5 (2026-12-21).',
+    baseline: {},
   },
   {
     id: 'AF-FREEZE-002',
@@ -104,9 +95,6 @@ export const legacyExpansionRules: readonly LegacyExpansionRule[] = [
       // Newest-wins selection: sorts by updatedAt descending and takes the first draft.
       // Retired when drafts move to structured local storage in W12.
       'src/application/localWhatsAppListUseCases.ts': 2,
-      // The generic last-write-wins merge machinery: timestampMs/getSyncTimestamp helpers
-      // plus every comparison site in mergeEntityLists. Retired with syncService in W13.
-      'src/infra/supabase/syncService.ts': 22,
       // LWW dedup of operational rows by updated_at before upsert. Retired in W13.
       'src/infra/supabase/operationalCloudService.ts': 3,
       // LWW dedup of evaluations per evaluator. Replaced by the hierarchical attribute
@@ -132,7 +120,6 @@ export const legacyExpansionRules: readonly LegacyExpansionRule[] = [
       'GINV-AUTH-002 / ADR-OFF-006: shared critical state is server-authoritative and localStorage is limited to small preferences. Structured local state moves to IndexedDB in C6 W12.',
     baseline: {
       'src/app/AppRouter.spec.tsx': 7,
-      'src/hooks/useCloudSync.spec.tsx': 6,
       'src/hooks/usePlayers.ts': 4,
       'src/logic/migrations.ts': 1,
     },

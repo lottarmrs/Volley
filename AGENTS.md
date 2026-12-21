@@ -91,7 +91,7 @@ Sensitive membership mutations use RPCs (`set_community_member_role`, `remove_co
 
 ### Cloud services
 
-`src/infra/supabase/` has individual cloud services per entity (accountCloudService, careerCloudService, championshipCloudService, communityCloudService, etc.) and a `syncService.ts` that orchestrates them. `authClient.ts` provides the shared Supabase client and auth methods.
+`src/infra/supabase/` has individual cloud services per entity (accountCloudService, careerCloudService, championshipCloudService, communityCloudService, etc.). `authClient.ts` provides the shared Supabase client and auth methods. The legacy `syncService.ts` orchestrator was retired in Part 5 (2026-12-21).
 
 ### Online data layer (replacing sync, since 2026-09-30)
 
@@ -101,11 +101,16 @@ through TanStack Query (`src/app/queryClient.ts`, keys in `src/application/query
 optimistic and roll back on refusal; offline means the write does not happen
 (`src/application/onlineErrors.ts`). `useCommunityRealtime` subscribes to the open community and
 only invalidates queries — the payload never reaches the UI (ADR-RT-001). Without an account the
-same hooks keep using `localStorage`. `syncService` no longer uploads or downloads these entities;
-it receives them from the cache to translate ids. Part 4 (2026-12-21) put Ligas
+same hooks keep using `localStorage`. Part 4 (2026-12-21) put Ligas
 (`['ligas', userId]`, `src/application/championshipDataQueries.ts`,
 `src/application/championshipWrites.ts`, `src/hooks/useChampionshipRealtime.ts`,
-`championship_requests`) online as well, leaving only presence and WhatsApp on legacy sync.
+`championship_requests`) online as well. Part 5 (2026-12-21) migrated `community_presence`
+(`['presenca', userId]`, `src/application/presenceDataQueries.ts`,
+`src/application/presenceWrites.ts`) and WhatsApp templates/drafts (`['whatsapp', userId]`,
+`src/application/whatsappDataQueries.ts`, `src/application/whatsappWrites.ts`) to TanStack Query
+
+- `useCommunityRealtime`, and retired `syncService.ts` and `useCloudSync.ts` completely
+  (`AF-FREEZE-001` baseline = `{}`).
 
 Part 2 (2026-09-30) put sessions ("peladas"), teams, games, points and reports online the same
 way: one query `['peladas', userId]` holding a `SessionBundle` (`src/application/sessionDataQueries.ts`),

@@ -55,15 +55,6 @@ export const architectureFitnessManifest: readonly ArchitectureFitnessRecord[] =
     removalOrReplacementTrigger: 'Replace only with an equal or stronger target Session boundary.',
   },
   {
-    id: 'AF-TRANS-001',
-    owner: 'Migration W13 / Architecture Governance',
-    lifecycle: 'TRANSITIONAL',
-    protects:
-      'Current generic sync remains discoverable while C6 W13 removes its consumers deliberately.',
-    removalOrReplacementTrigger:
-      'Delete this fitness record and its transitional assertion when W13 proves zero target reads/writes through syncService and W14 contracts the artifact.',
-  },
-  {
     id: 'AF-TRANS-002',
     owner: 'Session W3/W14 / Architecture Governance',
     lifecycle: 'TRANSITIONAL',
@@ -76,11 +67,11 @@ export const architectureFitnessManifest: readonly ArchitectureFitnessRecord[] =
     id: 'AF-FREEZE-001',
     slice: 'XS-W0-01',
     owner: 'Migration W13 / Offline + Data',
-    lifecycle: 'TRANSITIONAL',
+    lifecycle: 'TARGET',
     protects:
       'New shared-domain code cannot take a dependency on generic sync (syncService, LocalSyncPayload, OperationalSyncPayload).',
     removalOrReplacementTrigger:
-      'Lower the AF-FREEZE-001 baseline as W13 removes each consumer; delete the rule when W14 contracts syncService.',
+      'Replace only with an equal or stronger generic-sync ban. The empty allowlist must stay empty.',
   },
   {
     id: 'AF-FREEZE-002',
@@ -130,7 +121,7 @@ export const architectureFitnessManifest: readonly ArchitectureFitnessRecord[] =
     protects:
       'updated_at cannot be reintroduced as a conflict resolver; optimistic concurrency uses semantic revision/sequence/epoch. Censuses conversion of an update timestamp to a comparable number, which is the precondition for LWW and cannot be evaded by assigning to a variable before comparing.',
     removalOrReplacementTrigger:
-      'Drop the syncService and operationalCloudService entries when W13 removes the generic merge; the evaluation entries when W5 lands hierarchical aggregation; the drafts entry when W12 moves drafts to IndexedDB; the migrations entry when W14 retires the legacy importer.',
+      'Drop the operationalCloudService entry when W13 removes the remaining timestamp dedup; the evaluation entries when W5 lands hierarchical aggregation; the drafts entry when W12 moves drafts to IndexedDB; the migrations entry when W14 retires the legacy importer.',
   },
   {
     id: 'AF-FREEZE-007',

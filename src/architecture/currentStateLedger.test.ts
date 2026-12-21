@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { interfaceKeys, objectLiteralKeys } from './legacyExpansionPolicy';
+import { objectLiteralKeys } from './legacyExpansionPolicy';
 import { currentStateLedger } from './currentStateLedger';
 import { renderCurrentStateLedgerMarkdown } from './currentStateLedgerDoc';
 import { getArchitectureFitness } from './fitnessManifest';
@@ -25,31 +25,14 @@ function inventoried(predicate: (entry: (typeof currentStateLedger)[number]) => 
   return currentStateLedger.some(predicate);
 }
 
-test('AF-LEDGER-001: every LocalSyncPayload entity is inventoried', () => {
-  const keys = interfaceKeys('src/infra/supabase/syncService.ts', 'LocalSyncPayload');
-
-  assert.ok(keys.length > 0, 'LocalSyncPayload keys could not be read');
-  for (const key of keys) {
-    assert.ok(
-      inventoried((entry) => entry.payloadKey === key),
-      `LocalSyncPayload.${key} is not inventoried. ${LEDGER_HINT}`,
-    );
-  }
+test('AF-LEDGER-001: LocalSyncPayload was retired with syncService.ts', () => {
+  assert.equal(existsSync('src/infra/supabase/syncService.ts'), false);
 });
 
-test('AF-LEDGER-001: every OperationalSyncPayload entity is inventoried', () => {
-  const keys = interfaceKeys(
-    'src/infra/supabase/operationalCloudService.ts',
-    'OperationalSyncPayload',
-  );
+test('AF-LEDGER-001: OperationalSyncPayload was retired from operationalCloudService.ts', () => {
+  const source = readFileSync('src/infra/supabase/operationalCloudService.ts', 'utf8');
 
-  assert.ok(keys.length > 0, 'OperationalSyncPayload keys could not be read');
-  for (const key of keys) {
-    assert.ok(
-      inventoried((entry) => entry.payloadKey === key),
-      `OperationalSyncPayload.${key} is not inventoried. ${LEDGER_HINT}`,
-    );
-  }
+  assert.equal(/\bOperationalSyncPayload\b/.test(source), false);
 });
 
 test('AF-LEDGER-001: every STORAGE_KEYS key is inventoried', () => {

@@ -52,9 +52,8 @@ export interface CurrentStateLedgerEntry {
 }
 
 const GENERIC_SYNC_LIFECYCLE = ['createdAt', 'updatedAt', 'cloudId', 'syncStatus', 'deletedAt'];
-const GENERIC_LWW =
-  'Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt.';
-const SYNC_WRITER = 'infra/supabase/syncService.ts';
+const ONLINE_MERGE =
+  'Server-authoritative in online mode via TanStack Query; localStorage only without account.';
 
 export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
   // ── LocalSyncPayload ──────────────────────────────────────────────────────
@@ -68,19 +67,15 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
       'rpc:set_community_visibility',
       'rpc:search_public_communities',
     ],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/communityCloudService.ts',
-      'hooks/useCommunities.ts',
-    ],
+    legacyWriters: ['infra/supabase/communityCloudService.ts', 'hooks/useCommunities.ts'],
     legacyReaders: [
       'hooks/useCommunities.ts',
       'application/localCommunityUseCases.ts',
       'logic/migrations.ts',
     ],
     currentAuthority:
-      'Split: browser writes localStorage and pushes to cloud; neither side is authoritative.',
-    currentMerge: GENERIC_LWW,
+      'Online via TanStack Query [comunidades, userId] and useCommunityRealtime; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'Parent of nearly everything: 29 child FKs cascade from communities(id).',
     targetOwner: 'N2.03-communities',
@@ -96,14 +91,15 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'players',
     storageKey: 'players',
     cloudTableOrRpc: ['players', 'rpc:find_player_by_username'],
-    legacyWriters: [SYNC_WRITER, 'infra/supabase/playerCloudService.ts', 'hooks/usePlayers.ts'],
+    legacyWriters: ['infra/supabase/playerCloudService.ts', 'hooks/usePlayers.ts'],
     legacyReaders: [
       'hooks/usePlayers.ts',
       'application/localPlayerUseCases.ts',
       'logic/migrations.ts',
     ],
-    currentAuthority: 'Split local/cloud; local edits win on newer updatedAt.',
-    currentMerge: `${GENERIC_LWW} Additional semantic-key fallback matching by normalized name.`,
+    currentAuthority:
+      'Online via TanStack Query [atletas, userId] and useCommunityRealtime; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete:
       'players(id) cascades to evaluations, self_evaluations, avatar proposals, claim codes, career_events; restrict from identity claims/aliases.',
@@ -123,14 +119,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'rules',
     storageKey: 'communityRules',
     cloudTableOrRpc: ['community_rules'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/communityRulesCloudService.ts',
-      'hooks/useCommunityRules.ts',
-    ],
+    legacyWriters: ['infra/supabase/communityRulesCloudService.ts', 'hooks/useCommunityRules.ts'],
     legacyReaders: ['hooks/useCommunityRules.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [regras, userId] and useCommunityRealtime; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'community_rules -> communities(id) cascade.',
     targetOwner: 'N2.03-communities',
@@ -146,13 +139,13 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     storageKey: 'whatsAppListTemplates',
     cloudTableOrRpc: ['whatsapp_list_templates'],
     legacyWriters: [
-      SYNC_WRITER,
       'infra/supabase/whatsappTemplateCloudService.ts',
       'hooks/useWhatsAppListTemplates.ts',
     ],
     legacyReaders: ['hooks/useWhatsAppListTemplates.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'whatsapp_list_templates -> communities(id) cascade.',
     targetOwner: 'N2.10-notifications',
@@ -232,19 +225,15 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'sessions',
     storageKey: 'sessions',
     cloudTableOrRpc: ['sessions', 'rpc:claim_session_ownership', 'rpc:transfer_session_ownership'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useSessions.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useSessions.ts'],
     legacyReaders: [
       'hooks/useSessions.ts',
       'application/sessionLifecycleUseCases.ts',
       'logic/migrations.ts',
     ],
     currentAuthority:
-      'Split local/cloud; ownership claim/transfer exists as RPC but merge is still generic.',
-    currentMerge: GENERIC_LWW,
+      'Online via TanStack Query [peladas, userId], sessionWrites and semantic target commands; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete:
       'sessions -> communities(id) cascade; parent of teams/games/point_events/reports (cascade).',
@@ -265,14 +254,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'teams',
     storageKey: 'teams',
     cloudTableOrRpc: ['teams'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useSessions.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useSessions.ts'],
     legacyReaders: ['hooks/useSessions.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'teams -> communities(id) cascade, sessions(id) cascade.',
     targetOwner: 'N2.06-team-formation',
@@ -288,14 +274,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'games',
     storageKey: 'games',
     cloudTableOrRpc: ['games'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useLiveSession.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useLiveSession.ts'],
     legacyReaders: ['hooks/useSessions.ts', 'hooks/useLiveSession.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud with mutable score on the row.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [peladas, userId] and sessionWrites with mutable score on the row; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'games -> communities(id) cascade, sessions(id) cascade.',
     targetOwner: 'N2.07-live-match',
@@ -314,14 +297,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'pointEvents',
     storageKey: 'points',
     cloudTableOrRpc: ['point_events'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useLiveSession.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useLiveSession.ts'],
     legacyReaders: ['hooks/useLiveSession.ts', 'logic/reports.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud; client-generated ordering.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [peladas, userId] and sessionWrites; scoring locks offline with an account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'point_events -> communities(id) cascade, sessions(id) cascade.',
     targetOwner: 'N2.07-live-match',
@@ -337,14 +317,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'gameReports',
     storageKey: 'gameReports',
     cloudTableOrRpc: ['game_reports'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useSessions.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useSessions.ts'],
     legacyReaders: ['logic/reports.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'game_reports -> communities(id) cascade, sessions(id) cascade.',
     targetOwner: 'N2.09-history-statistics',
@@ -360,14 +337,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'sessionReports',
     storageKey: 'sessionReports',
     cloudTableOrRpc: ['session_reports'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useSessions.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useSessions.ts'],
     legacyReaders: ['logic/reports.ts', 'logic/migrations.ts'],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [peladas, userId] and sessionWrites; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'session_reports -> communities(id) cascade, sessions(id) cascade.',
     targetOwner: 'N2.09-history-statistics',
@@ -381,19 +355,15 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     payloadKey: 'presenceRecords',
     storageKey: 'communityPresence',
     cloudTableOrRpc: ['community_presence'],
-    legacyWriters: [
-      SYNC_WRITER,
-      'infra/supabase/operationalCloudService.ts',
-      'hooks/useCommunityPresence.ts',
-    ],
+    legacyWriters: ['infra/supabase/operationalCloudService.ts', 'hooks/useCommunityPresence.ts'],
     legacyReaders: [
       'hooks/useCommunityPresence.ts',
       'logic/communityPresence.ts',
       'logic/migrations.ts',
     ],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge:
-      'Dedicated mergePresenceRecords: unions item lists by player/guest key, then picks the newer updatedAt for the envelope.',
+    currentAuthority:
+      'Online via TanStack Query [presenca, userId], presenceWrites and useCommunityRealtime; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'community_presence -> communities(id) cascade.',
     targetOwner: 'N2.05-registration',
@@ -410,13 +380,13 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     storageKey: 'whatsAppListDrafts',
     cloudTableOrRpc: ['whatsapp_list_drafts'],
     legacyWriters: [
-      SYNC_WRITER,
       'infra/supabase/operationalCloudService.ts',
       'hooks/useWhatsAppListTemplates.ts',
     ],
     legacyReaders: ['hooks/useWhatsAppListTemplates.ts', 'logic/whatsappList.ts'],
-    currentAuthority: 'Split local/cloud.',
-    currentMerge: GENERIC_LWW,
+    currentAuthority:
+      'Online via TanStack Query [whatsapp, userId], whatsappWrites and useCommunityRealtime; localStorage only without account.',
+    currentMerge: ONLINE_MERGE,
     lifecycleFields: GENERIC_SYNC_LIFECYCLE,
     foreignKeyDelete: 'whatsapp_list_drafts -> communities(id) cascade.',
     targetOwner: 'N2.10-notifications',
@@ -431,11 +401,11 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     entity: 'community players',
     sources: ['CloudServiceOnly'],
     cloudTableOrRpc: ['community_players'],
-    legacyWriters: [SYNC_WRITER, 'infra/supabase/communityPlayerCloudService.ts'],
+    legacyWriters: ['infra/supabase/communityPlayerCloudService.ts'],
     legacyReaders: ['application/communityPlayerSearchUseCases.ts', 'hooks/useCommunities.ts'],
-    currentAuthority: 'Cloud table, reconciled from the merged local payload during syncNow.',
-    currentMerge:
-      'Orphan relations deleted during upload only when the payload represents merged state.',
+    currentAuthority:
+      'Cloud table read and written directly online via TanStack Query; syncService retired in Part 5.',
+    currentMerge: 'Server-authoritative in online mode.',
     lifecycleFields: ['created_at', 'updated_at'],
     foreignKeyDelete: 'community_players -> communities(id) cascade, players(id) cascade.',
     targetOwner: 'N2.03-communities',
@@ -482,7 +452,7 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     entity: 'player evaluations',
     sources: ['CloudServiceOnly'],
     cloudTableOrRpc: ['player_evaluations'],
-    legacyWriters: [SYNC_WRITER, 'infra/supabase/playerEvaluationCloudService.ts'],
+    legacyWriters: ['infra/supabase/playerEvaluationCloudService.ts'],
     legacyReaders: ['logic/playerEvaluations.ts', 'logic/rating.ts'],
     currentAuthority: 'Cloud table with RLS restricted to owner/admin roles.',
     currentMerge:
@@ -687,17 +657,18 @@ export const currentStateLedger: readonly CurrentStateLedgerEntry[] = [
     sources: ['STORAGE_KEYS'],
     storageKey: 'syncIssueLedger',
     cloudTableOrRpc: [],
-    legacyWriters: ['logic/syncIssueLedger.ts'],
-    legacyReaders: ['logic/syncIssueLedger.ts'],
-    currentAuthority: 'Local device only.',
+    legacyWriters: [],
+    legacyReaders: [],
+    currentAuthority: 'None. Runtime module retired with syncService.ts.',
     currentMerge: 'None.',
     lifecycleFields: [],
     foreignKeyDelete: 'n/a',
     targetOwner: 'N2.22-migration-strangler',
     targetWave: 'W13',
     migrationClass: 'RETIRE',
-    remainingSurfaces: ['app/AppShell.tsx'],
-    notes: 'Diagnostic surface for the generic sync it reports on; retires with syncService.',
+    remainingSurfaces: [],
+    notes:
+      'syncIssueLedger.ts was retired along with syncService.ts in Part 5 (2026-12-21); only the STORAGE_KEYS.syncIssueLedger constant remains frozen under AF-FREEZE-007 until final localStorage cleanup.',
   },
   {
     entity: 'active community id',

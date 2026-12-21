@@ -1,10 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { Community } from '../types';
-import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../storage/localStorageRepository';
-import { normalizeCommunities } from '../logic/migrations';
 import { generateUUID } from '../logic/uuid';
 import {
-  applyLocalCommunityDeletion,
   applyLocalCommunityUpdate,
   createLocalCommunity,
   duplicateLocalCommunity,
@@ -22,31 +19,21 @@ function upsertInList(list: Community[], community: Community): Community[] {
 }
 
 export function useCommunities() {
-  const { online, userId, settled } = useOnlineAccount();
-  const [localCommunities, setLocalCommunities] = useState<Community[]>(() =>
-    normalizeCommunities(loadFromStorage<Community[]>(STORAGE_KEYS.communities, [])),
-  );
+  const { online, userId } = useOnlineAccount();
   const remote = useOnlineList<Community>({
     enabled: online,
     queryKey: queryKeys.comunidades(userId ?? ''),
     fetch: fetchMyCommunities,
   });
-  const communities = online ? remote.data : localCommunities;
+  const communities = remote.data;
 
   const [editingCommunity, setEditingCommunity] = useState<Community | null>(null);
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
 
-  useEffect(() => {
-    if (settled && !online) saveToStorage(STORAGE_KEYS.communities, localCommunities);
-  }, [localCommunities, online, settled]);
-
   const persistCommunity = useCallback(
     (community: Community) => {
-      if (!online || !userId) {
-        setLocalCommunities((prev) => upsertInList(prev, community));
-        return;
-      }
+      if (!online || !userId) return;
       void remote.write(
         (list) => upsertInList(list, community),
         () => communityCloudService.upsert(community, community.cloudOwnerId ?? userId),
@@ -57,16 +44,7 @@ export function useCommunities() {
 
   const deleteCommunity = useCallback(
     async (communityId: string): Promise<boolean> => {
-      if (!online) {
-        setLocalCommunities((prev) =>
-          applyLocalCommunityDeletion({
-            communities: prev,
-            communityId,
-            now: new Date().toISOString(),
-          }),
-        );
-        return true;
-      }
+      if (!online || !userId) return false;
       const community = communities.find((item) => item.id === communityId);
       if (!community?.cloudId) return false;
       const done = await remote.write(
@@ -78,7 +56,7 @@ export function useCommunities() {
       );
       return done === true;
     },
-    [communities, online, remote],
+    [communities, online, remote, userId],
   );
 
   const handleSaveCommunity = useCallback(
@@ -86,7 +64,7 @@ export function useCommunities() {
       if (!allowed) {
         throw new Error('PERMISSION_DENIED');
       }
-      if (!editingCommunity) return false;
+      if (!editingCommunity || !online || !userId) return false;
 
       const errors = validateLocalCommunitySave({ communities, community: editingCommunity });
 
@@ -97,14 +75,13 @@ export function useCommunities() {
 
       persistCommunity({
         ...editingCommunity,
-        syncStatus: online ? editingCommunity.syncStatus : 'pending',
         updatedAt: new Date().toISOString(),
       });
       setEditingCommunity(null);
       setValidationErrors({});
       return true;
     },
-    [editingCommunity, communities, online, persistCommunity],
+    [editingCommunity, communities, online, persistCommunity, userId],
   );
 
   const handleDeleteCommunity = useCallback(
@@ -112,7 +89,7 @@ export function useCommunities() {
       if (!allowed) {
         throw new Error('PERMISSION_DENIED');
       }
-      if (!editingCommunity) return;
+      if (!editingCommunity || !online || !userId) return;
 
       void deleteCommunity(editingCommunity.id);
 
@@ -123,7 +100,7 @@ export function useCommunities() {
       setEditingCommunity(null);
       setShowDeleteConfirm(false);
     },
-    [editingCommunity, deleteCommunity],
+    [editingCommunity, deleteCommunity, online, userId],
   );
 
   const handleEditCommunity = useCallback((community: Community) => {
@@ -160,6 +137,7 @@ export function useCommunities() {
       if (!allowed) {
         throw new Error('PERMISSION_DENIED');
       }
+      if (!online || !userId) return false;
       const result = applyLocalCommunityUpdate({
         communities,
         communityId,
@@ -168,15 +146,14 @@ export function useCommunities() {
       });
       if ('communities' in result) {
         const updated = result.communities.find((community) => community.id === communityId);
-        if (online && updated) persistCommunity(updated);
-        if (!online) setLocalCommunities(result.communities);
+        if (updated) persistCommunity(updated);
         setValidationErrors({});
         return true;
       }
       setValidationErrors(result.errors);
       return false;
     },
-    [communities, online, persistCommunity],
+    [communities, online, persistCommunity, userId],
   );
 
   const addCommunity = useCallback(
@@ -195,6 +172,7 @@ export function useCommunities() {
 
   const duplicateCommunity = useCallback(
     (communityId: string) => {
+      if (!online || !userId) return null;
       const result = duplicateLocalCommunity({
         communities,
         communityId,
@@ -202,19 +180,20 @@ export function useCommunities() {
         now: new Date().toISOString(),
       });
       if (!result) return null;
-      const duplicate: Community = online
-        ? { ...result.duplicate, cloudOwnerId: undefined, joinCode: null }
-        : result.duplicate;
+      const duplicate: Community = {
+        ...result.duplicate,
+        cloudOwnerId: undefined,
+        joinCode: null,
+      };
       persistCommunity(duplicate);
       return { duplicate };
     },
-    [communities, online, persistCommunity],
+    [communities, online, persistCommunity, userId],
   );
 
   return {
     communities: communities.filter((c) => !c.deletedAt),
     rawCommunities: communities,
-    replaceLocalCommunities: setLocalCommunities,
     online,
     status: remote.status,
     refresh: remote.refresh,

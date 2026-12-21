@@ -336,7 +336,6 @@ export function PerfilRoute() {
             });
           },
         }}
-        {...(play.online ? {} : { onRestoreDemoPlayers: play.handleRestoreDemoPlayers })}
       />
       {mostrarMinhaFicha && (
         <MyAthleteProfile
@@ -453,6 +452,7 @@ export function LegacyActiveSessionRoute() {
   const { sess, play } = shell;
   const scoringOffline = useScoringOffline(sess);
   const phase = derivePhase(sess.activeSession, sess.games);
+  if (sess.status.loading) return <OnlineLoading label="Carregando a pelada…" />;
   const resolution = resolveLegacyLiveSessionRoute({
     activeSessionCommunityId: shell.activeSessionCommunityId,
     hasActiveSession: !!sess.activeSession,

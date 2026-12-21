@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserRouter } from 'react-router';
 import { UserProfileView } from './UserProfileView';
@@ -104,7 +104,6 @@ describe('UserProfileView', () => {
           user={{ email: 'matheus@example.com' }}
           profile={mockProfile}
           player={mockPlayer}
-          onRestoreDemoPlayers={vi.fn()}
         />
       </BrowserRouter>,
     );
@@ -115,25 +114,7 @@ describe('UserProfileView', () => {
     expect(screen.getByText('Atacante de Força')).toBeTruthy();
   });
 
-  it('switches between Performance tab and Settings tab', () => {
-    render(
-      <BrowserRouter>
-        <UserProfileView
-          user={{ email: 'matheus@example.com' }}
-          profile={mockProfile}
-          player={mockPlayer}
-          onRestoreDemoPlayers={vi.fn()}
-        />
-      </BrowserRouter>,
-    );
-
-    const settingsTabBtn = screen.getByRole('button', { name: /Configurações & Dados/i });
-    fireEvent.click(settingsTabBtn);
-
-    expect(screen.getByText(/Dados de Exemplo/i)).toBeTruthy();
-    expect(screen.queryByText(/Dados & Backup/i)).toBeNull();
-  });
-  it('a aba chama Minha carta e nenhum numero inventado aparece', () => {
+  it('mostra a regiao Minha carta e nenhum numero inventado aparece', () => {
     render(
       <BrowserRouter>
         <UserProfileView
@@ -148,12 +129,10 @@ describe('UserProfileView', () => {
             onOpenProfile: vi.fn(),
             onShowCard: vi.fn(),
           }}
-          onRestoreDemoPlayers={vi.fn()}
         />
       </BrowserRouter>,
     );
 
-    expect(screen.getByRole('button', { name: /Minha carta/i })).toBeTruthy();
     expect(screen.getByRole('region', { name: /Minha carta/i })).toBeTruthy();
     for (const texto of [
       'Sacador de Elite',

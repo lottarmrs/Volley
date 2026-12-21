@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { configure, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AuthSessionState } from '@app/authSession';
@@ -7,20 +7,140 @@ import type { AuthClient } from '@app/authClient';
 import { paths } from '@app/appRoutes';
 import type { Community, Game, Player, Session } from '@shared/types';
 import type { AuthSessionContextValue } from './auth/useAuthSession';
+import type { SessionBundle } from '@app/sessionDataQueries';
 import { ToastProvider } from '@ui/common/ToastProvider';
 import { SessionProvider } from '@ui/common/SessionProvider';
 
-const { authSessionMock } = vi.hoisted(() => ({
+const { authSessionMock, supabaseMock, onlineDb } = vi.hoisted(() => ({
   authSessionMock: { current: null as unknown as AuthSessionContextValue },
+  supabaseMock: { isSupabaseConfigured: true },
+  onlineDb: {
+    communities: [] as Community[],
+    players: [] as Player[],
+    sessions: [] as Session[],
+    games: [] as Game[],
+  },
 }));
 
 vi.mock('./auth/useAuthSession', () => ({
   useAuthSession: () => authSessionMock.current,
 }));
 
-// Sem isso um .env local liga o Supabase e as telas rodam por um caminho que o
-// CI (que nunca tem .env) não executa.
-vi.mock('../lib/supabaseClient', () => ({ isSupabaseConfigured: false, supabase: null }));
+vi.mock('../lib/supabaseClient', () => ({
+  get isSupabaseConfigured() {
+    return supabaseMock.isSupabaseConfigured;
+  },
+  supabase: {
+    channel: () => ({
+      on() {
+        return this;
+      },
+      subscribe() {
+        return this;
+      },
+    }),
+    removeChannel: async () => 'ok',
+    auth: {
+      getSession: async () => ({ data: { session: null }, error: null }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+      signInWithPassword: async () => ({ data: {}, error: null }),
+      signUp: async () => ({ data: {}, error: null }),
+      signInWithOAuth: async () => ({ data: {}, error: null }),
+      linkIdentity: async () => ({ data: {}, error: null }),
+      resetPasswordForEmail: async () => ({ data: {}, error: null }),
+      updateUser: async () => ({ data: {}, error: null }),
+      mfa: {
+        getAuthenticatorAssuranceLevel: async () => ({
+          data: { currentLevel: null, nextLevel: null },
+          error: null,
+        }),
+        listFactors: async () => ({ data: { totp: [] }, error: null }),
+        enroll: async () => ({ data: null, error: null }),
+        challenge: async () => ({ data: null, error: null }),
+        verify: async () => ({ data: null, error: null }),
+      },
+      signOut: async () => ({ error: null }),
+    },
+  },
+}));
+
+vi.mock('../application/communityDataQueries', () => ({
+  fetchMyCommunities: vi.fn(async () => onlineDb.communities),
+  fetchRoster: vi.fn(async () => onlineDb.players),
+  fetchRules: vi.fn(async () => []),
+}));
+
+vi.mock('../application/sessionDataQueries', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../application/sessionDataQueries')>();
+  return {
+    ...original,
+    fetchMySessions: vi.fn(
+      async (): Promise<SessionBundle> => ({
+        ...original.emptySessionBundle(),
+        sessions: onlineDb.sessions,
+        games: onlineDb.games,
+      }),
+    ),
+  };
+});
+
+vi.mock('../application/championshipDataQueries', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../application/championshipDataQueries')>();
+  return {
+    ...original,
+    fetchMyChampionships: vi.fn(async () => original.emptyChampionshipBundle()),
+  };
+});
+
+vi.mock('../application/presenceDataQueries', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../application/presenceDataQueries')>();
+  return {
+    ...original,
+    fetchMyPresence: vi.fn(async () => []),
+  };
+});
+
+vi.mock('../application/whatsappDataQueries', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../application/whatsappDataQueries')>();
+  return {
+    ...original,
+    fetchMyWhatsAppData: vi.fn(async () => original.emptyWhatsAppBundle()),
+  };
+});
+
+vi.mock('../hooks/useCommunityMembers', () => ({
+  useCommunityMembers: () => ({
+    members: [],
+    currentMember: null,
+    resolved: true,
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+    leave: vi.fn(),
+  }),
+}));
+
+vi.mock('@hooks/useEntryInvite', () => ({
+  useEntryInvite: () => ({
+    state: {
+      kind: 'member',
+      preview: { communityId: 'c1', communityRouteId: 'c1', sessionId: 's1' },
+    },
+    busy: false,
+    request: vi.fn(),
+    retry: vi.fn(),
+  }),
+}));
+
+vi.mock('../hooks/useMyLinkedPlayer', () => ({
+  useMyLinkedPlayer: () => ({
+    linkedPlayer: null,
+    buscado: true,
+    erro: false,
+    tentarDeNovo: vi.fn(),
+    setLinkedPlayer: vi.fn(),
+  }),
+}));
 
 import { AppRouter } from './AppRouter';
 
@@ -69,39 +189,42 @@ export function seedLocalDb(input: {
   activeSession?: Partial<Session> | null;
   games?: Partial<Game>[];
 }) {
-  localStorage.setItem(
-    'vpg_communities',
-    JSON.stringify(
-      (input.communities ?? []).map((community) => ({
-        id: 'c1',
-        name: 'Panelinha',
-        description: null,
-        archived: false,
-        defaultFormat: 'free_play',
-        defaultDay: null,
-        defaultStartTime: null,
-        defaultEndTime: null,
-        defaultLocation: null,
-        ownerId: 'u1',
-        recurrenceRule: null,
-        createdAt: '2026-01-01T00:00:00.000Z',
-        updatedAt: '2026-01-01T00:00:00.000Z',
-        ...community,
-      })),
-    ),
-  );
-  localStorage.setItem('vpg_players', JSON.stringify(input.players ?? []));
-  localStorage.setItem('vpg_sessions', JSON.stringify(input.sessions ?? []));
-  if ('activeSession' in input) {
-    localStorage.setItem('vpg_active_session', JSON.stringify(input.activeSession));
+  onlineDb.communities = (input.communities ?? []).map((community) => ({
+    id: 'c1',
+    name: 'Panelinha',
+    description: null,
+    archived: false,
+    defaultFormat: 'free_play',
+    defaultDay: null,
+    defaultStartTime: null,
+    defaultEndTime: null,
+    defaultLocation: null,
+    ownerId: 'u1',
+    recurrenceRule: null,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...community,
+  })) as Community[];
+  onlineDb.players = (input.players ?? []) as Player[];
+  const sessions = [...(input.sessions ?? [])] as Session[];
+  if (input.activeSession && !sessions.some((s) => s.id === input.activeSession!.id)) {
+    sessions.push({
+      controlledByUserId: 'u1',
+      cloudOwnerId: 'u1',
+      ...input.activeSession,
+    } as Session);
   }
-  if (input.games) {
-    localStorage.setItem('vpg_games', JSON.stringify(input.games));
-  }
+  onlineDb.sessions = sessions;
+  onlineDb.games = (input.games ?? []) as Game[];
 }
 
 afterEach(() => {
   localStorage.clear();
+  supabaseMock.isSupabaseConfigured = true;
+  onlineDb.communities = [];
+  onlineDb.players = [];
+  onlineDb.sessions = [];
+  onlineDb.games = [];
 });
 
 function LocationProbe() {
@@ -114,9 +237,15 @@ function LocationProbe() {
 }
 
 export function renderApp(path: string, state: AuthSessionState = readyState) {
+  const session =
+    state.kind === 'ready'
+      ? ({
+          user: { id: state.userId, email: state.account.profile.email },
+        } as unknown as AuthSessionContextValue['session'])
+      : null;
   authSessionMock.current = {
     state,
-    session: null,
+    session,
     account: 'account' in state ? state.account : null,
     authClient: stubAuthClient,
     retry: vi.fn(),
@@ -125,7 +254,9 @@ export function renderApp(path: string, state: AuthSessionState = readyState) {
   };
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <ToastProvider>
           <SessionProvider>
             <LocationProbe />
@@ -151,14 +282,16 @@ describe('AppRouter — autenticação', () => {
     expect(screen.queryByRole('heading', { name: /entrar no sistema/i })).toBeNull();
   });
 
-  it('sai de /auth/loading para o modo local quando a sessão resolve para anônima', async () => {
+  it('sai de /auth/loading para o gate de conta quando a sessão resolve para anônima', async () => {
     const { rerender } = renderApp('/auth/loading', { kind: 'initializing' });
     expect(screen.getByText(/carregando sess/i)).toBeTruthy();
 
     authSessionMock.current = { ...authSessionMock.current, state: { kind: 'anonymous' } };
     rerender(
       <MemoryRouter initialEntries={['/auth/loading']}>
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider
+          client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+        >
           <ToastProvider>
             <SessionProvider>
               <LocationProbe />
@@ -169,12 +302,13 @@ describe('AppRouter — autenticação', () => {
       </MemoryRouter>,
     );
 
-    // Sem conta o app abre em modo local: o convidado sorteia e marca a pelada
-    // de hoje. O login deixou de ser pedágio de entrada.
     await waitFor(() =>
       expect(screen.getByTestId('location-probe').textContent).toBe(paths.painel),
     );
-    expect(screen.queryByRole('heading', { name: /entrar no sistema/i })).toBeNull();
+    expect(
+      await screen.findByRole('heading', { name: /esta área precisa de conta/i }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: /bem-vindo ao panelinha/i })).toBeNull();
   });
 
   it('estado intermediário continua prendendo a navegação na rota de autenticação', async () => {
@@ -188,6 +322,29 @@ describe('AppRouter — autenticação', () => {
     renderApp('/agenda', { kind: 'anonymous' });
     expect(await screen.findByRole('heading', { name: /agenda precisa de conta/i })).toBeTruthy();
   });
+
+  it.each([
+    '/painel',
+    '/comecar',
+    '/pelada/resumo',
+    '/sessao/ativa',
+    '/comunidades/c1/sessoes/nova',
+    '/comunidades/c1/sessoes/ativa',
+  ])('convidado em %s cai no AccountGate preservando returnTo', async (rota) => {
+    renderApp(rota, { kind: 'anonymous' });
+    expect(await screen.findByRole('heading', { name: /precis(a|am) de conta/i })).toBeTruthy();
+    const entrar = screen.getByRole('link', { name: /já tenho conta/i });
+    const cadastro = screen.getByRole('link', { name: /criar conta grátis/i });
+    if (rota === '/painel') {
+      expect(entrar.getAttribute('href')).toBe('/entrar');
+      expect(cadastro.getAttribute('href')).toBe('/cadastro');
+    } else {
+      const encoded = encodeURIComponent(rota);
+      expect(entrar.getAttribute('href')).toContain(`proxima=${encoded}`);
+      expect(cadastro.getAttribute('href')).toContain(`proxima=${encoded}`);
+    }
+    expect(screen.queryByRole('heading', { name: /bem-vindo ao panelinha/i })).toBeNull();
+  });
 });
 
 const DASHBOARD_MARKER = /bem-vindo ao panelinha/i;
@@ -196,22 +353,26 @@ const GESTAO_MARKER = /usuários & papéis/i;
 
 describe('AppRouter — shell', () => {
   it('monta o shell e o painel em /painel', async () => {
+    seedLocalDb({ communities: [{ id: 'c1', name: 'Panelinha' }] });
     renderApp('/painel');
     expect(await screen.findByRole('heading', { name: /painel de controle/i })).toBeTruthy();
     expect(await screen.findByRole('heading', { name: DASHBOARD_MARKER })).toBeTruthy();
   });
 
   it('redireciona a raiz para /painel', async () => {
+    seedLocalDb({ communities: [{ id: 'c1', name: 'Panelinha' }] });
     renderApp('/');
     expect(await screen.findByRole('heading', { name: /painel de controle/i })).toBeTruthy();
   });
 
   it('manda rota desconhecida para /painel', async () => {
+    seedLocalDb({ communities: [{ id: 'c1', name: 'Panelinha' }] });
     renderApp('/rota-que-nao-existe');
     expect(await screen.findByRole('heading', { name: /painel de controle/i })).toBeTruthy();
   });
 
   it('mostra os itens globais da sidebar', async () => {
+    seedLocalDb({ communities: [{ id: 'c1', name: 'Panelinha' }] });
     renderApp('/painel');
     expect(await screen.findByRole('link', { name: /agenda/i })).toBeTruthy();
     expect(screen.getByRole('link', { name: /comunidades/i })).toBeTruthy();
@@ -230,9 +391,10 @@ describe('AppRouter — rotas globais', () => {
     expect(await screen.findByText(COMMUNITY_LIST_MARKER)).toBeTruthy();
   });
 
-  it('monta as configurações do usuário em /perfil', async () => {
+  it('monta o perfil do usuário em /perfil sem aba de dados locais', async () => {
     renderApp('/perfil');
-    expect(await screen.findByRole('button', { name: /Configurações & Dados/i })).toBeTruthy();
+    expect(await screen.findByRole('region', { name: /Minha carta/i })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Configurações & Dados/i })).toBeNull();
   });
 
   it('mostra o nome de usuário atual em /perfil', async () => {
@@ -241,6 +403,7 @@ describe('AppRouter — rotas globais', () => {
   });
 
   it('monta a sincronização em /perfil/sync', async () => {
+    supabaseMock.isSupabaseConfigured = false;
     renderApp('/perfil/sync');
     expect(await screen.findByRole('heading', { name: ACCOUNT_SYNC_MARKER })).toBeTruthy();
   });
@@ -253,13 +416,14 @@ describe('AppRouter — rotas globais', () => {
       ],
     });
     renderApp('/perfil');
-    await screen.findByRole('button', { name: /Configurações & Dados/i });
+    await screen.findByRole('region', { name: /Minha carta/i });
     expect(screen.queryByText(/bruno lima/i)).toBeNull();
     expect(screen.queryByText(/carla dias/i)).toBeNull();
     expect(screen.queryByText(/minha ficha/i)).toBeNull();
   });
 
   it('expulsa não-staff de /admin para /painel', async () => {
+    seedLocalDb({ communities: [{ id: 'c1', name: 'Panelinha' }] });
     renderApp('/admin');
     expect(await screen.findByRole('heading', { name: /painel de controle/i })).toBeTruthy();
   });
@@ -549,42 +713,30 @@ describe('AppRouter — sessões da comunidade', () => {
   });
 });
 
-const WIZARD_MARKER = 'Ex: Vôlei de Domingo';
 const SESSION_LIST_EMPTY_MARKER = /nenhuma pelada encerrada ainda/i;
 const SESSION_ACTIVE_MARKER = /pelada começou/i;
 
-function readActiveSession(): Session | null {
-  return JSON.parse(localStorage.getItem('vpg_active_session') ?? 'null');
-}
-
-describe('AppRouter — wizard e sessão ativa', () => {
+describe('AppRouter — marcar pelada e sessão ativa', () => {
   const community = { id: 'c1', name: 'Panelinha' };
-  const orphanDraft = {
-    id: 's-orfa',
-    communityId: null,
-    name: 'Rascunho órfão',
+  const liveSessionC1 = {
+    id: 's-viva-c1',
+    communityId: 'c1',
+    name: 'Sessão Ao Vivo C1',
     date: '2026-08-12',
-    status: 'draft',
+    status: 'active',
+    type: 'free_play',
     selectedPlayerIds: [],
     teamIds: [],
     createdAt: '2026-08-12T00:00:00.000Z',
     updatedAt: '2026-08-12T00:00:00.000Z',
   } satisfies Partial<Session>;
 
-  it('abre o wizard e cria o rascunho já com a comunidade da URL', async () => {
+  it('abre a tela de marcar pelada em /comunidades/c1/sessoes/nova', async () => {
     seedLocalDb({ communities: [community] });
     renderApp('/comunidades/c1/sessoes/nova');
-    await screen.findByPlaceholderText(WIZARD_MARKER, {}, { timeout: 5000 });
-    await waitFor(() => expect(readActiveSession()?.communityId).toBe('c1'));
-  });
-
-  it('adota o rascunho órfão em vez de criar uma segunda sessão', async () => {
-    seedLocalDb({ communities: [community] });
-    localStorage.setItem('vpg_active_session', JSON.stringify(orphanDraft));
-    renderApp('/comunidades/c1/sessoes/nova');
-    await screen.findByPlaceholderText(WIZARD_MARKER, {}, { timeout: 5000 });
-    await waitFor(() => expect(readActiveSession()?.communityId).toBe('c1'));
-    expect(readActiveSession()?.id).toBe('s-orfa');
+    expect(
+      await screen.findByRole('heading', { name: /marcar pelada/i }, { timeout: 5000 }),
+    ).toBeTruthy();
   });
 
   it('manda /sessoes/ativa para a lista de sessões quando não há sessão em fase jogável', async () => {
@@ -614,88 +766,11 @@ describe('AppRouter — wizard e sessão ativa', () => {
     expect(screen.getByTestId('location-probe').textContent).toBe(paths.sessaoAtivaSemComunidade);
   });
 
-  const liveSessionC1 = {
-    id: 's-viva-c1',
-    communityId: 'c1',
-    name: 'Sessão Ao Vivo C1',
-    date: '2026-08-12',
-    status: 'active',
-    type: 'free_play',
-    selectedPlayerIds: [],
-    teamIds: [],
-    createdAt: '2026-08-12T00:00:00.000Z',
-    updatedAt: '2026-08-12T00:00:00.000Z',
-  } satisfies Partial<Session>;
-
   it('renderiza a tela de sessão ativa da própria comunidade em /comunidades/c1/sessoes/ativa', async () => {
     seedLocalDb({ communities: [community], activeSession: liveSessionC1 });
     renderApp('/comunidades/c1/sessoes/ativa');
     expect(await screen.findByText(SESSION_ACTIVE_MARKER, {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.getByTestId('location-probe').textContent).toBe(paths.sessaoAtiva('c1'));
-  });
-
-  it('retomar rascunho vai direto para a comunidade dona do rascunho', async () => {
-    seedLocalDb({
-      communities: [community, { id: 'c2', name: 'Rivais' }],
-      activeSession: null,
-    });
-    localStorage.setItem(
-      'vpg_session_draft',
-      JSON.stringify({
-        session: {
-          id: 's-rascunho',
-          communityId: 'c2',
-          name: 'Rascunho da c2',
-          date: '2026-08-12',
-          status: 'draft',
-          type: 'free_play',
-          selectedPlayerIds: [],
-          teamIds: [],
-          createdAt: '2026-08-12T00:00:00.000Z',
-          updatedAt: '2026-08-12T00:00:00.000Z',
-        },
-        wizardStep: 1,
-        bestDivisions: [],
-        selectedDivisionIndex: 0,
-        updatedAt: '2026-08-12T00:00:00.000Z',
-      }),
-    );
-    renderApp('/painel');
-    fireEvent.click(await screen.findByRole('button', { name: /continuar/i }));
-    await waitFor(() =>
-      expect(screen.getByTestId('location-probe').textContent).toBe(paths.sessaoNova('c2')),
-    );
-  });
-
-  it('editar detalhes do convidado no wizard leva a Gestao, Convidados, com ele aberto', async () => {
-    seedLocalDb({ communities: [community] });
-    renderApp('/comunidades/c1/sessoes/nova');
-    await screen.findByPlaceholderText(WIZARD_MARKER, {}, { timeout: 5000 });
-    fireEvent.change(screen.getByPlaceholderText(WIZARD_MARKER), {
-      target: { value: 'Pelada de teste' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /escolher atletas/i }));
-    fireEvent.click(await screen.findByRole('button', { name: /^\+ convidado$/i }));
-    fireEvent.change(screen.getByPlaceholderText(/ex: carlos convidado/i), {
-      target: { value: 'Lucas Convidado' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Masculino' }));
-    fireEvent.click(screen.getByRole('button', { name: /editar detalhes/i }));
-
-    await waitFor(() =>
-      expect(screen.getByTestId('location-probe').textContent).toBe(paths.convidados('c1')),
-    );
-    expect(await screen.findByDisplayValue('Lucas Convidado', {}, { timeout: 5000 })).toBeTruthy();
-  });
-
-  it('não abre o wizard por cima de uma sessão em fase jogável', async () => {
-    seedLocalDb({ communities: [community], activeSession: liveSessionC1 });
-    renderApp('/comunidades/c1/sessoes/nova');
-    await waitFor(() =>
-      expect(screen.getByTestId('location-probe').textContent).toBe(paths.sessaoAtiva('c1')),
-    );
-    expect(screen.queryByPlaceholderText(WIZARD_MARKER)).toBeNull();
-    expect(await screen.findByText(SESSION_ACTIVE_MARKER, {}, { timeout: 5000 })).toBeTruthy();
   });
 
   it('a agenda leva à inscrição da pelada marcada', async () => {
@@ -717,12 +792,14 @@ describe('AppRouter — wizard e sessão ativa', () => {
   });
 
   it('sem conta, o link da pelada mostra o convite em vez de jogar para /comunidades', async () => {
+    supabaseMock.isSupabaseConfigured = false;
     renderApp('/comunidades/c-desconhecida/sessoes/s1/inscricao', { kind: 'anonymous' });
 
     expect(await screen.findByRole('heading', { name: /garantir sua vaga/i })).toBeTruthy();
   });
 
   it('o convite leva o destino para o cadastro, senao a pessoa volta para o painel', async () => {
+    supabaseMock.isSupabaseConfigured = false;
     renderApp('/comunidades/c-desconhecida/sessoes/s1/inscricao', { kind: 'anonymous' });
 
     const criar = await screen.findByRole('link', { name: /criar conta/i });
@@ -732,6 +809,7 @@ describe('AppRouter — wizard e sessão ativa', () => {
   });
 
   it('a rota do convite existe e vive fora do shell da comunidade', async () => {
+    supabaseMock.isSupabaseConfigured = false;
     renderApp('/convite/AB12CD');
 
     expect(
@@ -740,6 +818,7 @@ describe('AppRouter — wizard e sessão ativa', () => {
   });
 
   it('sem conta, o convite tambem leva o destino para o cadastro', async () => {
+    supabaseMock.isSupabaseConfigured = false;
     renderApp('/convite/AB12CD?pelada=s1', { kind: 'anonymous' });
 
     const criar = await screen.findByRole('link', { name: /criar conta/i });

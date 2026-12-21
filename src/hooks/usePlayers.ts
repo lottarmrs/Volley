@@ -1,8 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Community, Player, Game, PointEvent, Team } from '../types';
-import { INITIAL_PLAYERS } from '../constants';
-import { STORAGE_KEYS, saveToStorage } from '../storage/localStorageRepository';
 import { generateUUID } from '../logic/uuid';
 import {
   applyGuestActiveChange,
@@ -36,56 +34,6 @@ function normalizePlayer(p: any): Player {
   };
 }
 
-function loadLocalPlayers(): Player[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.players);
-    if (raw !== null) {
-      let loaded = JSON.parse(raw);
-
-      let version = localStorage.getItem('vpg_players_schema_version');
-      if (version !== '1' && version !== '2') {
-        loaded = loaded.map((p: any) => {
-          if (p && p.formaAtual) {
-            const oldVal = p.formaAtual.valor ?? 5;
-            const newVal = Math.max(-5, Math.min(5, oldVal - 5));
-            const ultimasPartidas = Array.isArray(p.formaAtual.ultimasPartidas)
-              ? p.formaAtual.ultimasPartidas.map((v: number) => Math.max(-5, Math.min(5, v - 5)))
-              : [];
-            return {
-              ...p,
-              formaAtual: {
-                ...p.formaAtual,
-                valor: newVal,
-                ultimasPartidas,
-              },
-            };
-          }
-          return p;
-        });
-        localStorage.setItem(STORAGE_KEYS.players, JSON.stringify(loaded));
-        localStorage.setItem('vpg_players_schema_version', '1');
-        version = '1';
-      }
-
-      if (version === '1') {
-        loaded = loaded.map((p: any) => ({
-          ...p,
-          userId: p.userId ?? null,
-        }));
-        localStorage.setItem(STORAGE_KEYS.players, JSON.stringify(loaded));
-        localStorage.setItem('vpg_players_schema_version', '2');
-        version = '2';
-      }
-
-      return loaded.map(normalizePlayer);
-    }
-  } catch (err) {
-    console.error('Error loading/migrating players from storage:', err);
-  }
-  localStorage.setItem('vpg_players_schema_version', '2');
-  return (INITIAL_PLAYERS as unknown as Player[]).map(normalizePlayer);
-}
-
 function diffPlayers(prev: Player[], next: Player[]) {
   const before = new Map(prev.map((player) => [player.id, player]));
   const nextIds = new Set(next.map((player) => player.id));
@@ -97,9 +45,8 @@ function diffPlayers(prev: Player[], next: Player[]) {
 }
 
 export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team[]) {
-  const { online, userId, settled } = useOnlineAccount();
+  const { online, userId } = useOnlineAccount();
   const queryClient = useQueryClient();
-  const [localPlayers, setLocalPlayers] = useState<Player[]>(loadLocalPlayers);
   const remote = useOnlineList<Player>({
     enabled: online,
     queryKey: queryKeys.atletas(userId ?? ''),
@@ -111,11 +58,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       return (await fetchRoster(userId ?? '', communities)).map(normalizePlayer);
     },
   });
-  const players = online ? remote.data : localPlayers;
-
-  useEffect(() => {
-    if (settled && !online) saveToStorage(STORAGE_KEYS.players, localPlayers);
-  }, [localPlayers, online, settled]);
+  const players = remote.data;
 
   const communityCloudId = useCallback(
     (communityId: string) => {
@@ -151,10 +94,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
 
   const commit = useCallback(
     (next: Player[]) => {
-      if (!online) {
-        setLocalPlayers(next);
-        return;
-      }
+      if (!online || !userId) return;
       const { changed, removed, before } = diffPlayers(players, next);
       void remote.write(
         () => next,
@@ -166,7 +106,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
         },
       );
     },
-    [online, persistPlayer, players, remote],
+    [online, persistPlayer, players, remote, userId],
   );
 
   const getPlayerHistoryUsage = useCallback(
@@ -197,6 +137,9 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       canEdit: boolean;
       currentUserId: string | null;
     }): AppResult<Player> => {
+      if (!online || !userId) {
+        return productError('cloud_unavailable', 'Entre na sua conta para salvar os atletas.');
+      }
       const existing = input.playerId
         ? players.find((player) => player.id === input.playerId)
         : undefined;
@@ -223,7 +166,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       commit(result.value.players);
       return appOk(result.value.savedPlayer);
     },
-    [players, commit],
+    [online, players, commit, userId],
   );
 
   const removeGuestPlayer = useCallback(
@@ -232,6 +175,9 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       canEdit: boolean;
       currentUserId: string | null;
     }): AppResult<'deactivated'> => {
+      if (!online || !userId) {
+        return productError('cloud_unavailable', 'Entre na sua conta para salvar os atletas.');
+      }
       const result = applyGuestActiveChange({
         players,
         playerId: input.playerId,
@@ -244,7 +190,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       commit(result.value);
       return appOk('deactivated');
     },
-    [players, commit],
+    [online, players, commit, userId],
   );
 
   const reactivateGuestPlayer = useCallback(
@@ -253,6 +199,9 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       canEdit: boolean;
       currentUserId: string | null;
     }): AppResult<'reactivated'> => {
+      if (!online || !userId) {
+        return productError('cloud_unavailable', 'Entre na sua conta para salvar os atletas.');
+      }
       const result = applyGuestActiveChange({
         players,
         playerId: input.playerId,
@@ -265,7 +214,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       commit(result.value);
       return appOk('reactivated');
     },
-    [players, commit],
+    [online, players, commit, userId],
   );
 
   const deleteGuestPlayer = useCallback(
@@ -274,6 +223,9 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       isOwner: boolean;
       currentUserId: string | null;
     }): AppResult<'removed' | 'deactivated'> => {
+      if (!online || !userId) {
+        return productError('cloud_unavailable', 'Entre na sua conta para salvar os atletas.');
+      }
       const result = applyGuestDeletion({
         players,
         playerId: input.playerId,
@@ -286,20 +238,8 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       commit(result.value.players);
       return appOk(result.value.outcome);
     },
-    [players, commit, getPlayerHistoryUsage],
+    [online, players, commit, getPlayerHistoryUsage, userId],
   );
-
-  const handleRestoreDemoPlayers = useCallback(() => {
-    if (
-      !confirm(
-        'Deseja restaurar os atletas de exemplo?\n\nIsso substituirá a lista atual de atletas.',
-      )
-    )
-      return;
-    const demo = (INITIAL_PLAYERS as unknown as Player[]).map(normalizePlayer);
-    setLocalPlayers(demo);
-    localStorage.setItem('vpg_players_schema_version', '1');
-  }, []);
 
   const addPlayers = useCallback(
     (novos: Player[]) => {
@@ -310,9 +250,8 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
 
   const addPlayersAndWait = useCallback(
     async (novos: Player[]): Promise<AppResult<Player[]>> => {
-      if (!online) {
-        setLocalPlayers((prev) => [...prev, ...novos]);
-        return appOk(novos);
+      if (!online || !userId) {
+        return productError('cloud_unavailable', 'Entre na sua conta para salvar os atletas.');
       }
       const saved = await remote.write(
         (list) => [...list, ...novos],
@@ -329,7 +268,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
         ? appOk(saved)
         : productError('cloud_unavailable', 'Não deu para salvar os atletas. Tente de novo.');
     },
-    [online, persistPlayer, remote],
+    [online, persistPlayer, remote, userId],
   );
 
   const upsertQuickGuest = useCallback(
@@ -343,10 +282,7 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
 
   const applyProgression = useCallback(
     async (atualizados: Player[]) => {
-      if (!online) {
-        setLocalPlayers(atualizados);
-        return;
-      }
+      if (!online || !userId) return;
       const { changed, before } = diffPlayers(players, atualizados);
       remote.setData(() => atualizados);
       for (const player of changed) {
@@ -358,64 +294,51 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
       }
       void remote.refresh();
     },
-    [online, persistPlayer, players, remote],
+    [online, persistPlayer, players, remote, userId],
   );
 
   const linkCloudPlayer = useCallback(
     (player: Player, communityId: string) => {
-      if (!online) {
-        setLocalPlayers((prev) => applyLinkedCloudPlayer(prev, player, communityId));
-        return;
-      }
+      if (!online || !userId) return;
       remote.setData((prev) => applyLinkedCloudPlayer(prev, player, communityId));
       void remote.refresh();
     },
-    [online, remote],
+    [online, remote, userId],
   );
 
   const replacePlayer = useCallback(
     (atualizado: Player) => {
-      const swap = (list: Player[]) =>
-        list.map((player) => (player.id === atualizado.id ? atualizado : player));
-      if (!online) {
-        setLocalPlayers(swap);
-        return;
-      }
-      remote.setData(swap);
+      if (!online || !userId) return;
+      remote.setData((list) =>
+        list.map((player) => (player.id === atualizado.id ? atualizado : player)),
+      );
       void remote.refresh();
     },
-    [online, remote],
+    [online, remote, userId],
   );
 
   const setAvatar = useCallback(
     (playerId: string, url: string) => {
-      const apply = (list: Player[]) =>
-        list.map((player) => (player.id === playerId ? { ...player, avatarUrl: url } : player));
-      if (online) remote.setData(apply);
-      else setLocalPlayers(apply);
+      if (!online || !userId) return;
+      remote.setData((list) =>
+        list.map((player) => (player.id === playerId ? { ...player, avatarUrl: url } : player)),
+      );
     },
-    [online, remote],
+    [online, remote, userId],
   );
 
   const forgetCommunity = useCallback(
-    (communityId: string) => {
-      if (online) {
-        void remote.refresh();
-        return;
-      }
-      setLocalPlayers((prev) =>
-        prev.map((player) => ({
-          ...player,
-          communityIds: (player.communityIds ?? []).filter((id) => id !== communityId),
-        })),
-      );
+    (_communityId: string) => {
+      if (!online || !userId) return;
+      void remote.refresh();
     },
-    [online, remote],
+    [online, remote, userId],
   );
 
   const refreshRoster = useCallback(() => {
-    if (online) void remote.refresh();
-  }, [online, remote]);
+    if (!online || !userId) return;
+    void remote.refresh();
+  }, [online, remote, userId]);
 
   return {
     players: players.filter((p) => !p.deletedAt),
@@ -427,8 +350,6 @@ export function usePlayers(games: Game[], pointEvents: PointEvent[], teams: Team
     removeGuestPlayer,
     reactivateGuestPlayer,
     deleteGuestPlayer,
-    handleRestoreDemoPlayers,
-    replaceLocalPlayers: setLocalPlayers,
     addPlayers,
     addPlayersAndWait,
     upsertQuickGuest,

@@ -6,7 +6,7 @@ import {
   clearAccountEntitiesFromStorage,
 } from './accountStorageCleanup';
 
-test('com conta, apaga comunidades, atletas, regras, peladas e fila legada do placar', () => {
+test('com conta, apaga todas as chaves legadas de dominio, metadados e fila legada do placar', () => {
   const removidas: string[] = [];
   const chaves = [
     'unrelated.key',
@@ -34,6 +34,16 @@ test('com conta, apaga comunidades, atletas, regras, peladas e fila legada do pl
       STORAGE_KEYS.points,
       STORAGE_KEYS.gameReports,
       STORAGE_KEYS.sessionReports,
+      STORAGE_KEYS.championships,
+      STORAGE_KEYS.championshipTeams,
+      STORAGE_KEYS.championshipRounds,
+      STORAGE_KEYS.championshipRequests,
+      STORAGE_KEYS.communityPresence,
+      STORAGE_KEYS.whatsAppListTemplates,
+      STORAGE_KEYS.whatsAppListDrafts,
+      STORAGE_KEYS.syncIssueLedger,
+      'vpg_players_schema_version',
+      'vpg_last_synced_at',
       `${LEGACY_SCORE_QUEUE_PREFIX}u1`,
       `${LEGACY_SCORE_QUEUE_PREFIX}u2`,
     ].sort(),

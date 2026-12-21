@@ -9,13 +9,8 @@ import {
 } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Community, Session, Team, Game, PointEvent, GameReport, SessionReport } from '../types';
-import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../storage/localStorageRepository';
-import { normalizeGames, normalizeSession, normalizeSessions } from '../logic/migrations';
 import { propagateKnockoutResults } from '../logic/tournament';
-import {
-  buildSessionDeletionResult,
-  removeOrphanedSessionData,
-} from '../application/sessionLifecycleUseCases';
+import { buildSessionDeletionResult } from '../application/sessionLifecycleUseCases';
 import { fetchMyCommunities } from '../application/communityDataQueries';
 import {
   emptySessionBundle,
@@ -42,54 +37,10 @@ function resolve<T>(value: SetStateAction<T>, prev: T): T {
 }
 
 export function useSessions() {
-  const { online, userId, settled } = useOnlineAccount();
+  const { online, userId } = useOnlineAccount();
   const queryClient = useQueryClient();
   const toasts = useContext(ToastContext);
   const key = useMemo(() => queryKeys.peladas(userId ?? ''), [userId]);
-
-  const [sessions, setLocalSessions] = useState<Session[]>(() =>
-    normalizeSessions(loadFromStorage(STORAGE_KEYS.sessions, [])),
-  );
-  const [localActiveSession, setLocalActiveSession] = useState<Session | null>(() => {
-    const loaded = loadFromStorage<Session | null>(STORAGE_KEYS.activeSession, null);
-    return loaded ? normalizeSession(loaded) : null;
-  });
-  const [teams, setLocalTeams] = useState<Team[]>(() => loadFromStorage(STORAGE_KEYS.teams, []));
-  const [games, setLocalGames] = useState<Game[]>(() =>
-    normalizeGames(loadFromStorage(STORAGE_KEYS.games, [])),
-  );
-  const [pointEvents, setLocalPointEvents] = useState<PointEvent[]>(() =>
-    loadFromStorage(STORAGE_KEYS.points, []),
-  );
-  const [gameReports, setLocalGameReports] = useState<GameReport[]>(() =>
-    loadFromStorage(STORAGE_KEYS.gameReports, []),
-  );
-  const [sessionReports, setLocalSessionReports] = useState<SessionReport[]>(() =>
-    loadFromStorage(STORAGE_KEYS.sessionReports, []),
-  );
-
-  const local = settled && !online;
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.sessions, sessions);
-  }, [sessions, local]);
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.activeSession, localActiveSession);
-  }, [localActiveSession, local]);
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.teams, teams);
-  }, [teams, local]);
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.games, games);
-  }, [games, local]);
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.points, pointEvents);
-  }, [pointEvents, local]);
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.gameReports, gameReports);
-  }, [gameReports, local]);
-  useEffect(() => {
-    if (local) saveToStorage(STORAGE_KEYS.sessionReports, sessionReports);
-  }, [sessionReports, local]);
 
   const writeChain = useRef<Promise<void>>(Promise.resolve());
   const writeVersion = useRef(0);
@@ -110,7 +61,7 @@ export function useSessions() {
       });
     },
   });
-  const remote = query.data ?? emptySessionBundle();
+  const remote = online && userId ? (query.data ?? emptySessionBundle()) : emptySessionBundle();
 
   const [writeError, setWriteError] = useState<AppError | null>(null);
   const conferir = useRef(
@@ -146,6 +97,7 @@ export function useSessions() {
 
   const writeField = useCallback(
     <K extends BundleField>(field: K, value: SetStateAction<SessionBundle[K]>) => {
+      if (!online || !userId) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         report(offlineError(OFFLINE_MESSAGE).error);
         return;
@@ -162,7 +114,7 @@ export function useSessions() {
           await persistSessionBundleChanges(
             prev,
             next,
-            { userId: userId ?? '', communityCloudId },
+            { userId, communityCloudId },
             defaultSessionWriteGateway,
           );
           setWriteError(null);
@@ -173,48 +125,44 @@ export function useSessions() {
           void queryClient.invalidateQueries({ queryKey: key });
         });
     },
-    [communityCloudId, key, queryClient, report, userId],
+    [communityCloudId, key, online, queryClient, report, userId],
   );
 
   const setSessions = useCallback(
-    (value: SetStateAction<Session[]>) =>
-      online ? writeField('sessions', value) : setLocalSessions(value),
-    [online, writeField],
+    (value: SetStateAction<Session[]>) => writeField('sessions', value),
+    [writeField],
   );
   const setTeams = useCallback(
-    (value: SetStateAction<Team[]>) => (online ? writeField('teams', value) : setLocalTeams(value)),
-    [online, writeField],
+    (value: SetStateAction<Team[]>) => writeField('teams', value),
+    [writeField],
   );
   const setGames = useCallback(
-    (value: SetStateAction<Game[]>) => (online ? writeField('games', value) : setLocalGames(value)),
-    [online, writeField],
+    (value: SetStateAction<Game[]>) => writeField('games', value),
+    [writeField],
   );
   const setPointEvents = useCallback(
-    (value: SetStateAction<PointEvent[]>) =>
-      online ? writeField('pointEvents', value) : setLocalPointEvents(value),
-    [online, writeField],
+    (value: SetStateAction<PointEvent[]>) => writeField('pointEvents', value),
+    [writeField],
   );
   const setGameReports = useCallback(
-    (value: SetStateAction<GameReport[]>) =>
-      online ? writeField('gameReports', value) : setLocalGameReports(value),
-    [online, writeField],
+    (value: SetStateAction<GameReport[]>) => writeField('gameReports', value),
+    [writeField],
   );
   const setSessionReports = useCallback(
-    (value: SetStateAction<SessionReport[]>) =>
-      online ? writeField('sessionReports', value) : setLocalSessionReports(value),
-    [online, writeField],
+    (value: SetStateAction<SessionReport[]>) => writeField('sessionReports', value),
+    [writeField],
   );
 
-  const currentSessions = online ? remote.sessions : sessions;
-  const currentTeams = online ? remote.teams : teams;
-  const currentGames = online ? remote.games : games;
-  const currentPointEvents = online ? remote.pointEvents : pointEvents;
-  const currentGameReports = online ? remote.gameReports : gameReports;
+  const currentSessions = remote.sessions;
+  const currentTeams = remote.teams;
+  const currentGames = remote.games;
+  const currentPointEvents = remote.pointEvents;
+  const currentGameReports = remote.gameReports;
   const livePointEvents = useMemo(
     () => currentPointEvents.filter((point) => !point.deletedAt),
     [currentPointEvents],
   );
-  const currentSessionReports = online ? remote.sessionReports : sessionReports;
+  const currentSessionReports = remote.sessionReports;
 
   const [activeId, setActiveId] = useState<string | null | undefined>(undefined);
   const [draftActive, setDraftActive] = useState<Session | null>(null);
@@ -233,14 +181,11 @@ export function useSessions() {
         ? null
         : (currentSessions.find((session) => session.id === activeId) ??
           (draftActive?.id === activeId ? draftActive : null));
-  const activeSession = online ? onlineActive : localActiveSession;
+  const activeSession = online && userId ? onlineActive : null;
 
   const setActiveSession = useCallback(
     (value: SetStateAction<Session | null>) => {
-      if (!online) {
-        setLocalActiveSession(value);
-        return;
-      }
+      if (!online || !userId) return;
       const next = resolve(value, onlineActive);
       if (!next) {
         setActiveId(null);
@@ -260,35 +205,12 @@ export function useSessions() {
         setDraftActive(next);
       }
     },
-    [currentSessions, online, onlineActive, writeField],
+    [currentSessions, online, onlineActive, userId, writeField],
   );
 
   useEffect(() => {
     setWriteError(null);
   }, [onlineAt]);
-
-  const didCleanup = useRef(false);
-  useEffect(() => {
-    if (didCleanup.current || online) return;
-    didCleanup.current = true;
-
-    const cleaned = removeOrphanedSessionData({
-      sessions,
-      activeSession: localActiveSession,
-      games,
-      pointEvents,
-      teams,
-      gameReports,
-      sessionReports,
-    });
-
-    if (cleaned.games.length !== games.length) setLocalGames(cleaned.games);
-    if (cleaned.pointEvents.length !== pointEvents.length) setLocalPointEvents(cleaned.pointEvents);
-    if (cleaned.teams.length !== teams.length) setLocalTeams(cleaned.teams);
-    if (cleaned.gameReports.length !== gameReports.length) setLocalGameReports(cleaned.gameReports);
-    if (cleaned.sessionReports.length !== sessionReports.length)
-      setLocalSessionReports(cleaned.sessionReports);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!activeSession || activeSession.type !== 'tournament' || !activeSession.config) return;
@@ -309,18 +231,14 @@ export function useSessions() {
 
   const updateActiveSession = useCallback(
     (s: Session) => {
-      if (!online) {
-        setLocalActiveSession(s);
-        setLocalSessions((prev) => prev.map((old) => (old.id === s.id ? s : old)));
-        return;
-      }
       setActiveSession(s);
     },
-    [online, setActiveSession],
+    [setActiveSession],
   );
 
   const deleteSession = useCallback(
     (sessionId: string) => {
+      if (!online || !userId) return;
       const result = buildSessionDeletionResult({
         sessionId,
         sessions: currentSessions,
@@ -346,27 +264,15 @@ export function useSessions() {
       currentSessionReports,
       currentSessions,
       currentTeams,
+      online,
       setGameReports,
       setGames,
       setPointEvents,
       setSessionReports,
       setSessions,
       setTeams,
+      userId,
     ],
-  );
-
-  const replaceLocal = useCallback(
-    (bundle: Partial<SessionBundle> & { activeSession?: Session | null }) => {
-      if (online) return;
-      if (bundle.sessions) setLocalSessions(bundle.sessions);
-      if (bundle.teams) setLocalTeams(bundle.teams);
-      if (bundle.games) setLocalGames(bundle.games);
-      if (bundle.pointEvents) setLocalPointEvents(bundle.pointEvents);
-      if (bundle.gameReports) setLocalGameReports(bundle.gameReports);
-      if (bundle.sessionReports) setLocalSessionReports(bundle.sessionReports);
-      if (bundle.activeSession !== undefined) setLocalActiveSession(bundle.activeSession);
-    },
-    [online],
   );
 
   const readError = online && query.error ? toOnlineError(query.error) : null;
@@ -401,6 +307,5 @@ export function useSessions() {
     status,
     refresh: () => queryClient.invalidateQueries({ queryKey: key }),
     flush: () => writeChain.current,
-    replaceLocal,
   };
 }

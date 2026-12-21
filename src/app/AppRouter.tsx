@@ -75,12 +75,6 @@ export function AppRouter() {
         <Route element={<AppShell />}>
           <Route index element={<Navigate to="/painel" replace />} />
 
-          {/* Modo local: sortear e marcar a pelada de hoje nao exige conta. */}
-          <Route path="/painel" element={<PainelRoute />} />
-          <Route path="/comecar" element={<QuickStartRoute />} />
-          <Route path="/pelada/resumo" element={<SessionRecapRoute />} />
-          <Route path="/sessao/ativa" element={<LegacyActiveSessionRoute />} />
-
           <Route path="/convite/:codigo" element={<CommunityInviteRoute />} />
           <Route
             path="/comunidades/:communityId/sessoes/:sessionId/inscricao"
@@ -90,10 +84,14 @@ export function AppRouter() {
               <Route index element={<CommunityRegistrationRoute />} />
             </Route>
           </Route>
-          <Route path="/comunidades/:communityId" element={<CommunityShell />}>
-            <Route path="sessoes/nova" element={<SessionNewRoute />} />
-            <Route path="sessoes/ativa" element={<SessionActiveRoute />} />
-            <Route element={<AccountGate />}>
+
+          <Route element={<AccountGate />}>
+            <Route path="/painel" element={<PainelRoute />} />
+            <Route path="/comecar" element={<QuickStartRoute />} />
+            <Route path="/pelada/resumo" element={<SessionRecapRoute />} />
+            <Route path="/sessao/ativa" element={<LegacyActiveSessionRoute />} />
+
+            <Route path="/comunidades/:communityId" element={<CommunityShell />}>
               <Route index element={<CommunityOverviewRoute />} />
               <Route path="pessoas" element={<CommunityPeopleRoute />} />
               <Route
@@ -105,6 +103,8 @@ export function AppRouter() {
                 }
               />
               <Route path="sessoes" element={<CommunitySessionsRoute />} />
+              <Route path="sessoes/nova" element={<SessionNewRoute />} />
+              <Route path="sessoes/ativa" element={<SessionActiveRoute />} />
               <Route path="sessoes/torneios" element={<CommunityTournamentsRoute />} />
               <Route path="sessoes/presenca" element={<CommunityPresenceRoute />} />
               <Route path="sessoes/lista-whatsapp" element={<CommunityWhatsAppRoute />} />
@@ -120,12 +120,9 @@ export function AppRouter() {
               <Route path="gestao/regras" element={<CommunityRulesRoute />} />
               <Route path="gestao/dados" element={<CommunityDataRoute />} />
               <Route path="gestao/convidados" element={<CommunityGuestsRoute />} />
+              <Route path="*" element={<Navigate to="/comunidades" replace />} />
             </Route>
-            <Route path="*" element={<Navigate to="/comunidades" replace />} />
-          </Route>
 
-          {/* Tudo que atravessa dispositivos ou pessoas mora na conta. */}
-          <Route element={<AccountGate />}>
             <Route path="/agenda" element={<AgendaRoute />} />
             <Route path="/ligas" element={<LigasHubRoute />} />
             <Route path="/ligas/nova" element={<LigaNovaRoute />} />

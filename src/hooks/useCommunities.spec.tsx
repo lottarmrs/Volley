@@ -54,22 +54,56 @@ function community(id: string, name: string): Community {
   };
 }
 
-describe('useCommunities duplicate guard', () => {
+describe('useCommunities sem conta', () => {
   beforeEach(() => {
     localStorage.clear();
     conta.userId = null;
+    vi.mocked(fetchMyCommunities).mockReset();
+    vi.mocked(communityCloudService.upsert).mockReset();
+    vi.mocked(communityCloudService.softDelete).mockReset();
   });
 
-  it('blocks renaming an active community to an existing semantic name', () => {
+  it('retorna lista vazia, ignora localStorage e nao grava nele', async () => {
     localStorage.setItem(
       STORAGE_KEYS.communities,
-      JSON.stringify([
-        community('community-1', 'Terca do Volei'),
-        community('community-2', 'Livre'),
-      ]),
+      JSON.stringify([community('local', 'Do aparelho')]),
     );
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const { result } = render();
+
+    expect(result.current.communities).toEqual([]);
+    expect(fetchMyCommunities).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.addCommunity({ name: 'Quinta' });
+    });
+    expect(result.current.updateCommunity('local', { name: 'Novo' })).toBe(false);
+    expect(result.current.duplicateCommunity('local')).toBeNull();
+    expect(await result.current.deleteCommunity('local')).toBe(false);
+    expect(result.current.communities).toEqual([]);
+    expect(communityCloudService.upsert).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalledWith(STORAGE_KEYS.communities, expect.anything());
+    setItem.mockRestore();
+  });
+});
+
+describe('useCommunities duplicate guard', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    conta.userId = 'u1';
+    vi.mocked(fetchMyCommunities).mockReset();
+    vi.mocked(communityCloudService.upsert).mockReset();
+    vi.mocked(communityCloudService.softDelete).mockReset();
+  });
+
+  it('blocks renaming an active community to an existing semantic name', async () => {
+    vi.mocked(fetchMyCommunities).mockResolvedValue([
+      { ...community('community-1', 'Terca do Volei'), cloudId: 'n1' },
+      { ...community('community-2', 'Livre'), cloudId: 'n2' },
+    ]);
 
     const { result } = render();
+    await waitFor(() => expect(result.current.communities).toHaveLength(2));
 
     let saved: boolean | undefined;
     act(() => {
@@ -83,13 +117,18 @@ describe('useCommunities duplicate guard', () => {
     ]);
     expect(result.current.validationErrors.name).toMatch(/j[aá] existe/i);
   });
-  it('generates unique default names when adding communities directly', () => {
-    localStorage.setItem(
-      STORAGE_KEYS.communities,
-      JSON.stringify([community('community-1', 'Nova comunidade')]),
-    );
+
+  it('generates unique default names when adding communities directly', async () => {
+    const db: Community[] = [{ ...community('community-1', 'Nova comunidade'), cloudId: 'n1' }];
+    vi.mocked(fetchMyCommunities).mockImplementation(async () => [...db]);
+    vi.mocked(communityCloudService.upsert).mockImplementation(async (local) => {
+      const saved = { ...local, cloudId: 'n2' };
+      db.push(saved);
+      return saved;
+    });
 
     const { result } = render();
+    await waitFor(() => expect(result.current.communities).toHaveLength(1));
 
     let created: Community | undefined;
     act(() => {
@@ -97,40 +136,49 @@ describe('useCommunities duplicate guard', () => {
     });
 
     expect(created?.name).toBe('Nova comunidade 2');
-    expect(result.current.communities.map((item) => item.name)).toEqual([
-      'Nova comunidade',
-      'Nova comunidade 2',
-    ]);
-  });
-
-  it('generates unique names when duplicating the same community repeatedly', () => {
-    localStorage.setItem(
-      STORAGE_KEYS.communities,
-      JSON.stringify([
-        community('community-1', 'Domingo'),
-        community('community-2', 'Domingo (copia)'),
+    await waitFor(() =>
+      expect(result.current.communities.map((item) => item.name)).toEqual([
+        'Nova comunidade',
+        'Nova comunidade 2',
       ]),
     );
+  });
+
+  it('generates unique names when duplicating the same community repeatedly', async () => {
+    const db: Community[] = [
+      { ...community('community-1', 'Domingo'), cloudId: 'n1' },
+      { ...community('community-2', 'Domingo (copia)'), cloudId: 'n2' },
+    ];
+    vi.mocked(fetchMyCommunities).mockImplementation(async () => [...db]);
+    vi.mocked(communityCloudService.upsert).mockImplementation(async (local) => {
+      const saved = { ...local, cloudId: `cloud-${local.id}` };
+      db.push(saved);
+      return saved;
+    });
 
     const { result } = render();
+    await waitFor(() => expect(result.current.communities).toHaveLength(2));
 
     let firstDuplicate: ReturnType<typeof result.current.duplicateCommunity>;
     let secondDuplicate: ReturnType<typeof result.current.duplicateCommunity>;
     act(() => {
-      firstDuplicate = result.current.duplicateCommunity('community-1', false);
+      firstDuplicate = result.current.duplicateCommunity('community-1');
     });
+    await waitFor(() => expect(result.current.communities).toHaveLength(3));
     act(() => {
-      secondDuplicate = result.current.duplicateCommunity('community-1', false);
+      secondDuplicate = result.current.duplicateCommunity('community-1');
     });
 
     expect(firstDuplicate?.duplicate.name).toBe('Domingo (copia) 2');
     expect(secondDuplicate?.duplicate.name).toBe('Domingo (copia) 3');
-    expect(result.current.communities.map((item) => item.name)).toEqual([
-      'Domingo',
-      'Domingo (copia)',
-      'Domingo (copia) 2',
-      'Domingo (copia) 3',
-    ]);
+    await waitFor(() =>
+      expect(result.current.communities.map((item) => item.name)).toEqual([
+        'Domingo',
+        'Domingo (copia)',
+        'Domingo (copia) 2',
+        'Domingo (copia) 3',
+      ]),
+    );
   });
 });
 

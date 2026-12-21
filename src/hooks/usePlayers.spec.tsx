@@ -78,17 +78,30 @@ describe('usePlayers sem conta', () => {
   beforeEach(() => {
     localStorage.clear();
     conta.userId = null;
+    vi.mocked(fetchMyCommunities).mockReset();
+    vi.mocked(fetchRoster).mockReset();
+    vi.mocked(playerCloudService.upsert).mockReset();
   });
 
-  it('le e grava no aparelho', () => {
+  it('retorna vazio, ignora localStorage e nao grava nele', async () => {
     localStorage.setItem(STORAGE_KEYS.players, JSON.stringify([atleta('a1', 'Ana')]));
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const { result } = render();
-    expect(result.current.players.map((player) => player.nome)).toEqual(['Ana']);
+    expect(result.current.players).toEqual([]);
+    expect(fetchRoster).not.toHaveBeenCalled();
+
     act(() => {
       result.current.addPlayers([atleta('a2', 'Bia')]);
     });
-    const salvos = JSON.parse(localStorage.getItem(STORAGE_KEYS.players)!);
-    expect(salvos.map((player: Player) => player.nome)).toEqual(['Ana', 'Bia']);
+    const guestSave = salvarConvidado(result, 'Bia');
+    expect(guestSave.ok).toBe(false);
+    const awaited = await result.current.addPlayersAndWait([atleta('a3', 'Cia')]);
+    expect(awaited.ok).toBe(false);
+    expect(result.current.players).toEqual([]);
+    expect(playerCloudService.upsert).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalledWith(STORAGE_KEYS.players, expect.anything());
+    expect(setItem).not.toHaveBeenCalledWith('vpg_players_schema_version', expect.anything());
+    setItem.mockRestore();
   });
 });
 

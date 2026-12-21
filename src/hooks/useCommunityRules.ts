@@ -1,11 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Community, CommunityRules } from '../types';
-import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../storage/localStorageRepository';
 import {
   createDefaultLocalCommunityRules,
-  removeLocalCommunityRules,
-  saveLocalCommunityRules,
   selectVisibleCommunityRules,
 } from '../application/localCommunityRulesUseCases';
 import { fetchMyCommunities, fetchRules } from '../application/communityDataQueries';
@@ -18,11 +15,8 @@ export function createDefaultCommunityRules(community: Community): CommunityRule
 }
 
 export function useCommunityRules() {
-  const { online, userId, settled } = useOnlineAccount();
+  const { online, userId } = useOnlineAccount();
   const queryClient = useQueryClient();
-  const [localRules, setLocalRules] = useState<CommunityRules[]>(() =>
-    loadFromStorage<CommunityRules[]>(STORAGE_KEYS.communityRules, []),
-  );
   const remote = useOnlineList<CommunityRules>({
     enabled: online,
     queryKey: queryKeys.regras(userId ?? ''),
@@ -34,11 +28,7 @@ export function useCommunityRules() {
         }),
       ),
   });
-  const rules = online ? remote.data : localRules;
-
-  useEffect(() => {
-    if (settled && !online) saveToStorage(STORAGE_KEYS.communityRules, localRules);
-  }, [localRules, online, settled]);
+  const rules = remote.data;
 
   const getRules = useCallback(
     (community: Community) => {
@@ -53,17 +43,13 @@ export function useCommunityRules() {
   const { write } = remote;
   const saveRules = useCallback(
     (next: CommunityRules, allowed = true) => {
-      const now = new Date().toISOString();
-      if (!online || !userId) {
-        setLocalRules((prev) => saveLocalCommunityRules({ rules: prev, next, allowed, now }));
-        return;
-      }
       if (!allowed) throw new Error('PERMISSION_DENIED');
+      if (!online || !userId) return;
       const community = (
         queryClient.getQueryData<Community[]>(queryKeys.comunidades(userId)) ?? []
       ).find((item) => item.id === next.communityId);
       if (!community?.cloudId) return;
-      const saved = { ...next, updatedAt: now };
+      const saved = { ...next, updatedAt: new Date().toISOString() };
       void write(
         (list) =>
           list.some((rule) => rule.communityId === saved.communityId)
@@ -80,13 +66,7 @@ export function useCommunityRules() {
     [online, queryClient, userId, write],
   );
 
-  const removeRules = useCallback(
-    (communityId: string) => {
-      if (online) return;
-      setLocalRules((prev) => removeLocalCommunityRules({ rules: prev, communityId }));
-    },
-    [online],
-  );
+  const removeRules = useCallback((_communityId: string) => {}, []);
 
   return useMemo(
     () => ({
@@ -95,7 +75,6 @@ export function useCommunityRules() {
       online,
       status: remote.status,
       refresh: remote.refresh,
-      replaceLocalRules: setLocalRules,
       getRules,
       saveRules,
       removeRules,

@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useReducedMotionConfig } from 'motion/react';
-import { User, Activity, Settings, Cloud, CheckCircle2 } from 'lucide-react';
+import { User, Cloud, CheckCircle2 } from 'lucide-react';
 import type { Player, UserProfile, Position } from '../../types';
-import { SettingsModule } from '../settings/SettingsModule';
 import { Link } from 'react-router';
 import type { MyCard } from '@app/myCards';
 import { AthleteProfilePanel } from './AthleteProfilePanel';
@@ -37,19 +36,9 @@ export interface UserProfileViewProps {
     banner?: ReactNode;
     onRetry?: (communityId: string) => void;
   };
-  onRestoreDemoPlayers?: () => void;
 }
 
-export function UserProfileView({
-  user,
-  profile,
-  player,
-  myCards,
-  onRestoreDemoPlayers,
-}: UserProfileViewProps) {
-  const [activeTab, setActiveTab] = useState<'perfil' | 'configuracoes'>('perfil');
-  const dataTools = onRestoreDemoPlayers ? { onRestoreDemoPlayers } : null;
-
+export function UserProfileView({ user, profile, player, myCards }: UserProfileViewProps) {
   const reduzir = !!useReducedMotionConfig();
   const cartasRef = useRef<HTMLDivElement>(null);
   const vista = myCards?.view;
@@ -160,65 +149,31 @@ export function UserProfileView({
         </div>
       </div>
 
-      {/* 2. ABAS DE NAVEGAÇÃO */}
-      {dataTools && (
-        <div className="flex flex-wrap border-b border-base-300 gap-4">
-          <button
-            type="button"
-            onClick={() => setActiveTab('perfil')}
-            className={`pb-3 text-sm font-bold uppercase tracking-wider min-h-[44px] flex items-center gap-2 border-b-2 transition-all ${
-              activeTab === 'perfil'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-text-muted hover:text-base-content'
-            }`}
-          >
-            <Activity className="w-4 h-4" /> Minha carta
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('configuracoes')}
-            className={`pb-3 text-sm font-bold uppercase tracking-wider min-h-[44px] flex items-center gap-2 border-b-2 transition-all ${
-              activeTab === 'configuracoes'
-                ? 'border-primary text-primary'
-                : 'border-transparent text-text-muted hover:text-base-content'
-            }`}
-          >
-            <Settings className="w-4 h-4" /> Configurações & Dados
-          </button>
-        </div>
-      )}
-
-      {/* 3. CONTEÚDO DAS ABAS */}
-      {activeTab === 'perfil' || !dataTools ? (
-        <div ref={cartasRef} className="scroll-mt-24">
-          {myCards?.banner}
-          {myCards &&
-            (myCards.aviso ? (
-              myCards.aviso
-            ) : atletaCard && player ? (
-              <AthleteProfilePanel
-                card={atletaCard}
-                player={player}
-                onShowCard={myCards.onShowCard}
-                onRetry={() => myCards.onRetry?.(atletaCard.community.id)}
-              />
-            ) : (
-              <MyCardDeck
-                cards={myCards.cards}
-                selectedCommunityId={myCards.selectedCommunityId}
-                onSelect={myCards.onSelect}
-                onOpenProfile={myCards.onOpenProfile}
-                onRetry={myCards.onRetry}
-                carregando={myCards.carregando}
-                naComunidade={myCards.naComunidade}
-              />
-            ))}
-        </div>
-      ) : (
-        <div className="space-y-6">
-          <SettingsModule onRestoreDemoPlayers={dataTools.onRestoreDemoPlayers} />
-        </div>
-      )}
+      {/* 2. MINHA CARTA */}
+      <div ref={cartasRef} className="scroll-mt-24">
+        {myCards?.banner}
+        {myCards &&
+          (myCards.aviso ? (
+            myCards.aviso
+          ) : atletaCard && player ? (
+            <AthleteProfilePanel
+              card={atletaCard}
+              player={player}
+              onShowCard={myCards.onShowCard}
+              onRetry={() => myCards.onRetry?.(atletaCard.community.id)}
+            />
+          ) : (
+            <MyCardDeck
+              cards={myCards.cards}
+              selectedCommunityId={myCards.selectedCommunityId}
+              onSelect={myCards.onSelect}
+              onOpenProfile={myCards.onOpenProfile}
+              onRetry={myCards.onRetry}
+              carregando={myCards.carregando}
+              naComunidade={myCards.naComunidade}
+            />
+          ))}
+      </div>
     </div>
   );
 }

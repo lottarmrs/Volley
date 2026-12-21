@@ -1,9 +1,8 @@
 import { useEffect } from 'react';
 import { rememberReturnTo, withReturnTo } from '@app/authReturnTo';
 import { Link } from 'react-router';
-import { ArrowLeft, HardDrive, Lock } from 'lucide-react';
+import { Cloud, Lock } from 'lucide-react';
 import { describeAccountOnlyArea } from '@app/guestAccess';
-import { paths } from '@app/appRoutes';
 
 interface AccountRequiredViewProps {
   pathname: string;
@@ -31,10 +30,10 @@ export function AccountRequiredView({ pathname }: AccountRequiredViewProps) {
       </div>
 
       <div className="flex gap-3 rounded-2xl border border-base-300 bg-base-200 p-4 shadow-card">
-        <HardDrive className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+        <Cloud className="mt-0.5 h-4 w-4 shrink-0 text-success" />
         <p className="text-xs leading-relaxed text-base-content/70">
-          Sua pelada continua salva neste aparelho. Ao criar a conta, os atletas, as peladas e o
-          histórico que você já montou aqui sobem junto — você não recomeça nada.
+          Todos os dados do grupo — elenco, peladas e histórico — ficam salvos na sua conta e
+          sincronizados entre aparelhos.
         </p>
       </div>
 
@@ -52,14 +51,6 @@ export function AccountRequiredView({ pathname }: AccountRequiredViewProps) {
           Já tenho conta
         </Link>
       </div>
-
-      <Link
-        to={paths.painel}
-        className="btn btn-ghost min-h-[44px] w-fit gap-2 px-3 text-xs font-bold uppercase tracking-wider text-base-content/60 hover:text-white"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Voltar para a pelada
-      </Link>
     </div>
   );
 }

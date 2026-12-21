@@ -57,12 +57,18 @@ describe('useCommunityRules', () => {
     vi.mocked(communityRulesCloudService.upsert).mockReset();
   });
 
-  it('sem conta, grava no aparelho', () => {
+  it('sem conta, retorna vazio, ignora localStorage e nao grava nele', () => {
     conta.userId = null;
+    localStorage.setItem(STORAGE_KEYS.communityRules, JSON.stringify([regras(30)]));
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const { result } = render();
+    expect(result.current.rules).toEqual([]);
+    expect(fetchRules).not.toHaveBeenCalled();
     act(() => result.current.saveRules(regras(25)));
-    const salvas = JSON.parse(localStorage.getItem(STORAGE_KEYS.communityRules)!);
-    expect(salvas[0].freePlay.maxPoints).toBe(25);
+    expect(result.current.rules).toEqual([]);
+    expect(communityRulesCloudService.upsert).not.toHaveBeenCalled();
+    expect(setItem).not.toHaveBeenCalledWith(STORAGE_KEYS.communityRules, expect.anything());
+    setItem.mockRestore();
   });
 
   it('com conta, le do banco pelas comunidades da pessoa', async () => {

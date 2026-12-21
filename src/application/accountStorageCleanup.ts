@@ -11,6 +11,16 @@ const ONLINE_KEYS = [
   STORAGE_KEYS.points,
   STORAGE_KEYS.gameReports,
   STORAGE_KEYS.sessionReports,
+  STORAGE_KEYS.championships,
+  STORAGE_KEYS.championshipTeams,
+  STORAGE_KEYS.championshipRounds,
+  STORAGE_KEYS.championshipRequests,
+  STORAGE_KEYS.communityPresence,
+  STORAGE_KEYS.whatsAppListTemplates,
+  STORAGE_KEYS.whatsAppListDrafts,
+  STORAGE_KEYS.syncIssueLedger,
+  'vpg_players_schema_version',
+  'vpg_last_synced_at',
 ];
 
 export const LEGACY_SCORE_QUEUE_PREFIX = 'volley.placar.';

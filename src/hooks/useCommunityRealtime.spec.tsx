@@ -63,12 +63,13 @@ describe('useCommunityRealtime', () => {
     canal.removed = 0;
   });
 
-  it('assina as cinco tabelas, com filtro de comunidade onde ha coluna', () => {
+  it('assina as tabelas da comunidade, com filtro de comunidade onde ha coluna', () => {
     montar();
     expect(canal.handlers.map(({ table }) => table).sort()).toEqual([
       'communities',
       'community_members',
       'community_players',
+      'community_presence',
       'community_rules',
       'game_reports',
       'games',
@@ -77,9 +78,20 @@ describe('useCommunityRealtime', () => {
       'session_reports',
       'sessions',
       'teams',
+      'whatsapp_list_drafts',
+      'whatsapp_list_templates',
     ]);
     expect(canal.handlers.find(({ table }) => table === 'players')?.filter).toBeUndefined();
     expect(canal.handlers.find(({ table }) => table === 'community_rules')?.filter).toBe(
+      'community_id=eq.c1',
+    );
+    expect(canal.handlers.find(({ table }) => table === 'community_presence')?.filter).toBe(
+      'community_id=eq.c1',
+    );
+    expect(canal.handlers.find(({ table }) => table === 'whatsapp_list_templates')?.filter).toBe(
+      'community_id=eq.c1',
+    );
+    expect(canal.handlers.find(({ table }) => table === 'whatsapp_list_drafts')?.filter).toBe(
       'community_id=eq.c1',
     );
   });
@@ -95,14 +107,14 @@ describe('useCommunityRealtime', () => {
     expect(setData).not.toHaveBeenCalled();
   });
 
-  it('reconectar depois de erro invalida as cinco chaves', () => {
+  it('reconectar depois de erro invalida as oito chaves', () => {
     const { invalidate } = montar();
     canal.onStatus!('SUBSCRIBED');
     expect(invalidate).not.toHaveBeenCalled();
     canal.onStatus!('CHANNEL_ERROR');
     canal.onStatus!('SUBSCRIBED');
     vi.advanceTimersByTime(400);
-    expect(invalidate).toHaveBeenCalledTimes(5);
+    expect(invalidate).toHaveBeenCalledTimes(8);
   });
 
   it('desmontar remove o canal', () => {

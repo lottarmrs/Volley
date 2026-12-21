@@ -11,7 +11,10 @@ export type RealtimeTable =
   | 'games'
   | 'point_events'
   | 'game_reports'
-  | 'session_reports';
+  | 'session_reports'
+  | 'community_presence'
+  | 'whatsapp_list_templates'
+  | 'whatsapp_list_drafts';
 
 export interface RealtimeContext {
   userId: string;
@@ -31,6 +34,9 @@ export const REALTIME_TABLES: ReadonlyArray<{ table: RealtimeTable; filterColumn
     { table: 'point_events', filterColumn: 'community_id' },
     { table: 'game_reports', filterColumn: 'community_id' },
     { table: 'session_reports', filterColumn: 'community_id' },
+    { table: 'community_presence', filterColumn: 'community_id' },
+    { table: 'whatsapp_list_templates', filterColumn: 'community_id' },
+    { table: 'whatsapp_list_drafts', filterColumn: 'community_id' },
   ];
 
 export function invalidationKeysFor(
@@ -54,6 +60,11 @@ export function invalidationKeysFor(
     case 'game_reports':
     case 'session_reports':
       return [queryKeys.peladas(userId)];
+    case 'community_presence':
+      return [queryKeys.presenca(userId)];
+    case 'whatsapp_list_templates':
+    case 'whatsapp_list_drafts':
+      return [queryKeys.whatsapp(userId)];
   }
 }
 
@@ -67,5 +78,8 @@ export function allCommunityKeys({
     queryKeys.atletas(userId),
     queryKeys.regras(userId),
     queryKeys.peladas(userId),
+    queryKeys.ligas(userId),
+    queryKeys.presenca(userId),
+    queryKeys.whatsapp(userId),
   ];
 }

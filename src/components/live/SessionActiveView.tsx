@@ -142,8 +142,6 @@ export const SessionActiveView = ({
     // tomada é explícita, pelo botão — nunca automática ao abrir a tela.
     if (!visao.canScore) return;
 
-    // Sem rede a chamada falha e seguimos marcando: offline a posse só pode ser
-    // DETECTADA depois, no sync, nunca imposta aqui.
     void claimSessionControlCommand(activeSession.cloudId).then((r) => {
       if (!isAppOk(r)) {
         setControl({
@@ -292,41 +290,41 @@ export const SessionActiveView = ({
       <div className="space-y-3">
         {offlineNotice}
         {staleNotice}
-        <fieldset disabled={locked} className="contents">
-          <TournamentActiveView
-            activeSession={activeSession}
-            sessionGames={sessionGames}
-            sessionPoints={sessionPoints}
-            currentGame={currentGame}
-            standings={tournamentStandings}
-            sessionTeams={sessionTeams}
-            players={players}
-            scoringRanking={scoringRanking}
-            pointModalTeamId={pointModalTeamId}
-            setPointModalTeamId={setPointModalTeamId}
-            registerPoint={registerPoint}
-            registerHighlight={registerHighlight}
-            deleteHighlight={deleteHighlight}
-            finishCurrentGameManually={finishCurrentGameManually}
-            startNextGame={startNextGame}
-            undoLastPoint={undoLastPoint}
-            registerWalkover={registerWalkover}
-            pauseGame={pauseGame}
-            reopenGame={reopenGame}
-            cancelGame={cancelGame}
-            updateFinalScore={updateFinalScore}
-            reorderScheduledGame={reorderScheduledGame}
-            onFinishSession={() => {
-              if (!finishLocked) dispatch({ kind: 'finishSession' });
-            }}
-            finishLocked={finishLocked}
-            onExit={() => dispatch({ kind: 'exit' })}
-            setActiveSession={setActiveSession}
-            shareGameToWhatsApp={shareGameToWhatsApp}
-            copyGameToClipboard={copyGameToClipboard}
-            games={games}
-          />
-        </fieldset>
+        <TournamentActiveView
+          activeSession={activeSession}
+          sessionGames={sessionGames}
+          sessionPoints={sessionPoints}
+          currentGame={currentGame}
+          standings={tournamentStandings}
+          sessionTeams={sessionTeams}
+          players={players}
+          scoringRanking={scoringRanking}
+          pointModalTeamId={pointModalTeamId}
+          setPointModalTeamId={setPointModalTeamId}
+          registerPoint={registerPoint}
+          registerHighlight={registerHighlight}
+          deleteHighlight={deleteHighlight}
+          finishCurrentGameManually={finishCurrentGameManually}
+          startNextGame={startNextGame}
+          undoLastPoint={undoLastPoint}
+          registerWalkover={registerWalkover}
+          pauseGame={pauseGame}
+          reopenGame={reopenGame}
+          cancelGame={cancelGame}
+          updateFinalScore={updateFinalScore}
+          reorderScheduledGame={reorderScheduledGame}
+          onFinishSession={() => {
+            if (!finishLocked) dispatch({ kind: 'finishSession' });
+          }}
+          finishLocked={finishLocked}
+          scoringLocked={locked}
+          blockedReason={blockedReason}
+          onExit={() => dispatch({ kind: 'exit' })}
+          setActiveSession={setActiveSession}
+          shareGameToWhatsApp={shareGameToWhatsApp}
+          copyGameToClipboard={copyGameToClipboard}
+          games={games}
+        />
       </div>
     );
   }
@@ -752,7 +750,7 @@ export const SessionActiveView = ({
         )}
 
         <AnimatePresence>
-          {pointModalTeamId && sessionTeams.some((t) => t.id === pointModalTeamId) && (
+          {!locked && pointModalTeamId && sessionTeams.some((t) => t.id === pointModalTeamId) && (
             <PointModal
               team={sessionTeams.find((t) => t.id === pointModalTeamId)!}
               opposingTeam={
@@ -988,6 +986,7 @@ export const SessionActiveView = ({
                         </div>
                         {p.eventKind === 'highlight' && (
                           <button
+                            disabled={locked}
                             onClick={() => deleteHighlight(p.id)}
                             title="Remover lance"
                             className="btn btn-ghost btn-xs btn-circle text-error opacity-0 group-hover:opacity-100 transition-opacity"
@@ -1237,6 +1236,7 @@ export const SessionActiveView = ({
                         {!isFirst && (
                           <button
                             type="button"
+                            disabled={locked}
                             onClick={() => moveTeamInQueue(idx, 'up')}
                             className="btn btn-ghost btn-circle min-h-[44px] min-w-[44px] text-text-muted hover:text-accent flex items-center justify-center"
                             title="Mover para cima"
@@ -1247,6 +1247,7 @@ export const SessionActiveView = ({
                         {!isLast && (
                           <button
                             type="button"
+                            disabled={locked}
                             onClick={() => moveTeamInQueue(idx, 'down')}
                             className="btn btn-ghost btn-circle min-h-[44px] min-w-[44px] text-text-muted hover:text-accent flex items-center justify-center"
                             title="Mover para baixo"
@@ -1256,6 +1257,7 @@ export const SessionActiveView = ({
                         )}
                         <button
                           type="button"
+                          disabled={locked}
                           onClick={() => removeTeamFromQueue(tid)}
                           title="Remover da fila"
                           className="btn btn-ghost btn-circle min-h-[44px] min-w-[44px] text-error hover:bg-error/15 flex items-center justify-center"
@@ -1281,7 +1283,7 @@ export const SessionActiveView = ({
         )}
       </div>
 
-      {currentGame.status === 'active' && (
+      {!locked && currentGame.status === 'active' && (
         <HighlightFab teams={[teamA, teamB]} players={players} onRegister={registerHighlight} />
       )}
     </div>

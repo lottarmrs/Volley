@@ -48,8 +48,49 @@ function renderPlacar(offline: boolean, readOnly = false, pointEvents: PointEven
 }
 
 describe('SessionActiveView sem sinal', () => {
-  it('trava placar, desfazer e encerrar quando offline e mostra o aviso de sem conexao', () => {
-    renderPlacar(true, false);
+  it('trava placar, desfazer, destaque, fila e encerrar quando offline e mostra o aviso de sem conexao', () => {
+    const peladaComFila = makeSession('s1', {
+      status: 'active',
+      type: 'free_play',
+      teamIds: ['ta', 'tb'],
+      config: { ...makeFreePlayConfig(), initialQueue: ['ta', 'tb'] },
+    });
+    const highlight: PointEvent = {
+      id: 'h1',
+      sessionId: 's1',
+      gameId: 'g1',
+      sequenceNumber: 1,
+      scoringTeamId: 'ta',
+      concedingTeamId: 'tb',
+      scoreBefore: { teamA: 0, teamB: 0 },
+      scoreAfter: { teamA: 0, teamB: 0 },
+      eventKind: 'highlight',
+      timestamp: '2026-10-05T20:00:00.000Z',
+    };
+    const noop = () => {};
+    render(
+      <MemoryRouter>
+        <SessionActiveView
+          contract={buildSessionActiveViewContract({
+            activeSession: peladaComFila,
+            games: [jogo],
+            pointEvents: [highlight],
+            players: [],
+            sessionTeams: [teamA, teamB],
+            gameReports: [],
+            currentDeviceId: 'aparelho',
+            offline: true,
+            readOnly: false,
+            setGames: noop,
+            setPointEvents: noop,
+            setGameReports: noop,
+            setActiveSession: noop,
+            onExit: noop,
+            onFinishSession: noop,
+          })}
+        />
+      </MemoryRouter>,
+    );
     expect(screen.getByRole('status').textContent).toBe(
       'Sem conexão. O placar volta quando o sinal voltar.',
     );
@@ -60,6 +101,12 @@ describe('SessionActiveView sem sinal', () => {
       expect((botao as HTMLButtonElement).disabled).toBe(true);
     }
     for (const botao of screen.getAllByRole('button', { name: /encerrar pelada/i })) {
+      expect((botao as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect((screen.getByTitle('Remover lance') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /registrar lance/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /fila de espera/i }));
+    for (const botao of screen.getAllByTitle(/mover para cima|mover para baixo|remover da fila/i)) {
       expect((botao as HTMLButtonElement).disabled).toBe(true);
     }
   });
@@ -188,7 +235,7 @@ describe('SessionActiveView quem acompanha', () => {
 });
 
 describe('SessionActiveView torneio sem sinal', () => {
-  it('o encerrar do proprio torneio fica desabilitado sem sinal', () => {
+  it('o encerrar e iniciar do torneio ficam desabilitados sem sinal, enquanto Sair e abas seguem habilitados', () => {
     const noop = () => {};
     const torneio = makeSession('t1', {
       status: 'active',
@@ -223,6 +270,17 @@ describe('SessionActiveView torneio sem sinal', () => {
     expect(encerrar.length).toBeGreaterThan(0);
     for (const botao of encerrar) {
       expect((botao as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(
+      (screen.getByRole('button', { name: /começar o torneio/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((screen.getByRole('button', { name: /^sair$/i }) as HTMLButtonElement).disabled).toBe(
+      false,
+    );
+    for (const tabName of [/^classificação$/i, /tabela de jogos/i, /^artilharia & prêmios$/i]) {
+      expect((screen.getByRole('button', { name: tabName }) as HTMLButtonElement).disabled).toBe(
+        false,
+      );
     }
   });
 

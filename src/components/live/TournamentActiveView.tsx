@@ -80,6 +80,8 @@ interface Props {
   reorderScheduledGame: (gameId: string, direction: 'up' | 'down') => void;
   onFinishSession: () => void;
   finishLocked?: boolean;
+  scoringLocked?: boolean;
+  blockedReason?: string;
   onExit: () => void;
   setActiveSession: (s: Session) => void;
   shareGameToWhatsApp: (id: string) => void;
@@ -114,6 +116,8 @@ export const TournamentActiveView = ({
   reorderScheduledGame,
   onFinishSession,
   finishLocked = false,
+  scoringLocked = false,
+  blockedReason,
   onExit,
   setActiveSession,
   shareGameToWhatsApp,
@@ -285,6 +289,7 @@ export const TournamentActiveView = ({
           <div className="flex gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              disabled={scoringLocked}
               onClick={editTournamentInfo}
               className="btn btn-outline btn-xs sm:btn-sm font-bold uppercase"
             >
@@ -293,6 +298,7 @@ export const TournamentActiveView = ({
             {perms.podePausar && (
               <button
                 type="button"
+                disabled={scoringLocked}
                 onClick={() => setTournamentPaused(true)}
                 className="btn btn-xs sm:btn-sm font-bold uppercase btn-outline"
               >
@@ -303,6 +309,7 @@ export const TournamentActiveView = ({
             {perms.podeRetomar && (
               <button
                 type="button"
+                disabled={scoringLocked}
                 onClick={() => setTournamentPaused(false)}
                 className="btn btn-xs sm:btn-sm font-bold uppercase btn-success btn-soft"
               >
@@ -463,6 +470,8 @@ export const TournamentActiveView = ({
                 sets={currentGame.sets}
                 setTargets={currentGame.setTargets}
                 isTeamA={true}
+                canScore={!scoringLocked}
+                blockedReason={blockedReason}
                 onRegisterPoint={() => registerPoint(teamA.id)}
                 onOpenDetailModal={(pid) => {
                   setPointModalTeamId(teamA.id);
@@ -482,6 +491,8 @@ export const TournamentActiveView = ({
                 sets={currentGame.sets}
                 setTargets={currentGame.setTargets}
                 isTeamA={false}
+                canScore={!scoringLocked}
+                blockedReason={blockedReason}
                 onRegisterPoint={() => registerPoint(teamB.id)}
                 onOpenDetailModal={(pid) => {
                   setPointModalTeamId(teamB.id);
@@ -540,6 +551,7 @@ export const TournamentActiveView = ({
               </div>
               {progress.remaining > 0 ? (
                 <button
+                  disabled={scoringLocked}
                   onClick={() => startNextGame(setActiveSession)}
                   className="btn btn-accent w-full max-w-xs font-bold uppercase tracking-widest shadow-xl shadow-accent/20"
                 >
@@ -561,6 +573,7 @@ export const TournamentActiveView = ({
           {currentGame.status === 'active' && (
             <div className="flex flex-wrap justify-center gap-3">
               <button
+                disabled={scoringLocked}
                 onClick={undoLastPoint}
                 className="btn btn-outline btn-sm uppercase tracking-wider flex items-center gap-2 rounded-full group"
               >
@@ -585,7 +598,9 @@ export const TournamentActiveView = ({
                     finishCurrentGameManually();
                   }
                 }}
-                disabled={!currentGame || currentGame.scoreA === currentGame.scoreB}
+                disabled={
+                  scoringLocked || !currentGame || currentGame.scoreA === currentGame.scoreB
+                }
                 className="btn btn-ghost btn-sm uppercase tracking-wider flex items-center gap-2 rounded-full disabled:opacity-30"
               >
                 <Flag className="w-3 h-3" /> Finalizar Manualmente
@@ -606,7 +621,7 @@ export const TournamentActiveView = ({
           </div>
           <button
             onClick={() => startNextGame(setActiveSession)}
-            disabled={!perms.podeIniciar}
+            disabled={!perms.podeIniciar || scoringLocked}
             className="btn btn-primary px-8 uppercase tracking-widest disabled:opacity-30"
           >
             Começar o torneio
@@ -616,39 +631,41 @@ export const TournamentActiveView = ({
 
       {/* Point Modal */}
       <AnimatePresence>
-        {pointModalTeamId && sessionTeams.some((t) => t.id === pointModalTeamId) && (
-          <PointModal
-            team={sessionTeams.find((t) => t.id === pointModalTeamId)!}
-            opposingTeam={
-              currentGame
-                ? sessionTeams.find(
-                    (t) =>
-                      t.id ===
-                      (pointModalTeamId === currentGame.teamAId
-                        ? currentGame.teamBId
-                        : currentGame.teamAId),
-                  )
-                : undefined
-            }
-            players={players}
-            preSelectedPlayerId={preSelectedPlayerId}
-            assistDefaultPlayerId={getSetterDefault(pointModalTeamId)}
-            onClose={() => {
-              setPointModalTeamId(null);
-              setPreSelectedPlayerId(undefined);
-            }}
-            onConfirm={(details) => {
-              registerPoint(pointModalTeamId, details.playerId, details.reason, {
-                pointType: details.pointType,
-                skill: details.skill,
-                fault: details.fault,
-                assistPlayerId: details.assistPlayerId,
-              });
-              setPointModalTeamId(null);
-              setPreSelectedPlayerId(undefined);
-            }}
-          />
-        )}
+        {!scoringLocked &&
+          pointModalTeamId &&
+          sessionTeams.some((t) => t.id === pointModalTeamId) && (
+            <PointModal
+              team={sessionTeams.find((t) => t.id === pointModalTeamId)!}
+              opposingTeam={
+                currentGame
+                  ? sessionTeams.find(
+                      (t) =>
+                        t.id ===
+                        (pointModalTeamId === currentGame.teamAId
+                          ? currentGame.teamBId
+                          : currentGame.teamAId),
+                    )
+                  : undefined
+              }
+              players={players}
+              preSelectedPlayerId={preSelectedPlayerId}
+              assistDefaultPlayerId={getSetterDefault(pointModalTeamId)}
+              onClose={() => {
+                setPointModalTeamId(null);
+                setPreSelectedPlayerId(undefined);
+              }}
+              onConfirm={(details) => {
+                registerPoint(pointModalTeamId, details.playerId, details.reason, {
+                  pointType: details.pointType,
+                  skill: details.skill,
+                  fault: details.fault,
+                  assistPlayerId: details.assistPlayerId,
+                });
+                setPointModalTeamId(null);
+                setPreSelectedPlayerId(undefined);
+              }}
+            />
+          )}
       </AnimatePresence>
 
       {/* Telemetry Tabs Navigation */}
@@ -1054,6 +1071,7 @@ export const TournamentActiveView = ({
                         game={g}
                         teamAName={getTeamDisplayName(g.teamAId, sessionTeams)}
                         teamBName={getTeamDisplayName(g.teamBId, sessionTeams)}
+                        scoringLocked={scoringLocked}
                         onStart={() => startNextGame(setActiveSession)}
                         onShare={() => shareGameToWhatsApp(g.id)}
                         onCopy={async () => {
@@ -1205,6 +1223,7 @@ export const TournamentActiveView = ({
                     </p>
                     {p.eventKind === 'highlight' && (
                       <button
+                        disabled={scoringLocked}
                         onClick={() => deleteHighlight(p.id)}
                         title="Remover lance"
                         className="btn btn-ghost btn-xs btn-circle text-error opacity-0 group-hover:opacity-100 transition-opacity"
@@ -1224,7 +1243,7 @@ export const TournamentActiveView = ({
         </div>
       </div>
 
-      {currentGame?.status === 'active' && teamA && teamB && (
+      {!scoringLocked && currentGame?.status === 'active' && teamA && teamB && (
         <HighlightFab teams={[teamA, teamB]} players={players} onRegister={registerHighlight} />
       )}
     </div>
@@ -1237,6 +1256,7 @@ function GameActions({
   game,
   teamAName,
   teamBName,
+  scoringLocked = false,
   onStart,
   onShare,
   onCopy,
@@ -1252,6 +1272,7 @@ function GameActions({
   game: Game;
   teamAName: string;
   teamBName: string;
+  scoringLocked?: boolean;
   onStart: () => void;
   onShare: () => void;
   onCopy: () => void;
@@ -1295,7 +1316,11 @@ function GameActions({
       {game.status === 'scheduled' && (
         <>
           {!isBlocked ? (
-            <button onClick={onStart} className="btn btn-xs btn-primary font-bold uppercase">
+            <button
+              disabled={scoringLocked}
+              onClick={onStart}
+              className="btn btn-xs btn-primary font-bold uppercase"
+            >
               Iniciar
             </button>
           ) : (
@@ -1306,10 +1331,18 @@ function GameActions({
               Bloqueado
             </span>
           )}
-          <button onClick={onMoveUp} className="btn btn-xs btn-outline font-bold">
+          <button
+            disabled={scoringLocked}
+            onClick={onMoveUp}
+            className="btn btn-xs btn-outline font-bold"
+          >
             ↑
           </button>
-          <button onClick={onMoveDown} className="btn btn-xs btn-outline font-bold">
+          <button
+            disabled={scoringLocked}
+            onClick={onMoveDown}
+            className="btn btn-xs btn-outline font-bold"
+          >
             ↓
           </button>
           <button
@@ -1326,6 +1359,7 @@ function GameActions({
       {canMoveWhileInPlay && (
         <>
           <button
+            disabled={scoringLocked}
             onClick={onMoveUp}
             className="btn btn-xs btn-outline btn-square"
             title="Mover para cima"
@@ -1334,6 +1368,7 @@ function GameActions({
             <ChevronUp className="w-3.5 h-3.5" />
           </button>
           <button
+            disabled={scoringLocked}
             onClick={onMoveDown}
             className="btn btn-xs btn-outline btn-square"
             title="Mover para baixo"
@@ -1344,7 +1379,11 @@ function GameActions({
         </>
       )}
       {(game.status === 'active' || game.status === 'paused') && (
-        <button onClick={onPause} className="btn btn-xs btn-outline font-bold uppercase">
+        <button
+          disabled={scoringLocked}
+          onClick={onPause}
+          className="btn btn-xs btn-outline font-bold uppercase"
+        >
           {game.status === 'paused' ? 'Retomar' : 'Pausar'}
         </button>
       )}
@@ -1354,7 +1393,7 @@ function GameActions({
             onClick={() => {
               if (confirm(`Registrar W.O. a favor de ${teamAName}?`)) onWalkoverA();
             }}
-            disabled={isBlocked}
+            disabled={isBlocked || scoringLocked}
             className="btn btn-xs btn-warning btn-soft font-bold uppercase disabled:opacity-30 disabled:cursor-not-allowed"
             title={isBlocked ? 'Aguardando confrontos anteriores' : undefined}
           >
@@ -1364,7 +1403,7 @@ function GameActions({
             onClick={() => {
               if (confirm(`Registrar W.O. a favor de ${teamBName}?`)) onWalkoverB();
             }}
-            disabled={isBlocked}
+            disabled={isBlocked || scoringLocked}
             className="btn btn-xs btn-warning btn-soft font-bold uppercase disabled:opacity-30 disabled:cursor-not-allowed"
             title={isBlocked ? 'Aguardando confrontos anteriores' : undefined}
           >
@@ -1374,10 +1413,15 @@ function GameActions({
       )}
       {canEdit && (
         <>
-          <button onClick={editScore} className="btn btn-xs btn-outline font-bold uppercase">
+          <button
+            disabled={scoringLocked}
+            onClick={editScore}
+            className="btn btn-xs btn-outline font-bold uppercase"
+          >
             Editar
           </button>
           <button
+            disabled={scoringLocked}
             onClick={() => {
               if (confirm('Reabrir este jogo?')) onReopen();
             }}
@@ -1389,6 +1433,7 @@ function GameActions({
       )}
       {game.status !== 'cancelled' && (
         <button
+          disabled={scoringLocked}
           onClick={() => {
             if (confirm('Cancelar este jogo?')) onCancel();
           }}

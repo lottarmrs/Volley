@@ -93,6 +93,68 @@ describe('TournamentActiveView encerrar travado', () => {
     const encerrar = screen.getByRole('button', { name: /encerrar/i }) as HTMLButtonElement;
     expect(encerrar.disabled).toBe(false);
   });
+
+  it('com scoringLocked e finishLocked, trava placar/acoes mutaveis e mantem Sair, abas e compartilhamento habilitados', () => {
+    const onExit = vi.fn();
+    const activeSession = makeSession('tournament-1', {
+      type: 'tournament',
+      status: 'active',
+      config: { type: 'tournament', format: 'knockout' } as never,
+    });
+    const currentGame = makeGame('g1', 'tournament-1', {
+      teamAId: 'team-a',
+      teamBId: 'team-b',
+      status: 'active',
+    });
+    render(
+      <TournamentActiveView
+        {...baseProps}
+        activeSession={activeSession}
+        currentGame={currentGame}
+        sessionGames={[currentGame]}
+        games={[currentGame]}
+        scoringLocked
+        finishLocked
+        onExit={onExit}
+      />,
+    );
+
+    const sair = screen.getByRole('button', { name: /^sair$/i }) as HTMLButtonElement;
+    expect(sair.disabled).toBe(false);
+    fireEvent.click(sair);
+    expect(onExit).toHaveBeenCalledTimes(1);
+
+    for (const tabName of [
+      /^classificação$/i,
+      /^chaves mata-mata$/i,
+      /tabela de jogos/i,
+      /^artilharia & prêmios$/i,
+    ]) {
+      const tab = screen.getByRole('button', { name: tabName }) as HTMLButtonElement;
+      expect(tab.disabled).toBe(false);
+    }
+
+    expect(
+      (screen.getByRole('button', { name: /compartilhar classificação/i }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+    expect(
+      (screen.getByRole('button', { name: /desfazer ponto/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole('button', { name: /^encerrar$/i }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect((screen.getByRole('button', { name: /^editar$/i }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect((screen.getByRole('button', { name: /^pausar$/i }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    for (const botao of screen.getAllByRole('button', { name: /\+1/ })) {
+      expect((botao as HTMLButtonElement).disabled).toBe(true);
+    }
+    expect(screen.queryByRole('button', { name: /registrar lance/i })).toBeNull();
+  });
 });
 
 describe('TournamentActiveView regra exibida', () => {

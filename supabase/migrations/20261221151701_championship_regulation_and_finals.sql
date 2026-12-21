@@ -291,3 +291,164 @@ $$;
 
 revoke all on function public.decide_championship_request(uuid, text) from public, anon;
 grant execute on function public.decide_championship_request(uuid, text) to authenticated;
+
+create or replace function public.create_championship_request(
+  p_championship_id uuid,
+  p_kind text,
+  p_requested_by_team_id uuid,
+  p_round_id uuid default null,
+  p_proposed_date timestamptz default null,
+  p_proposed_team_name text default null
+)
+returns public.championship_requests
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_community_id uuid;
+  v_team public.championship_teams;
+  v_round public.championship_rounds;
+  v_is_admin boolean;
+  v_is_active_member boolean;
+  v_is_captain boolean;
+  v_requested_by_player_id uuid;
+  v_round_id uuid;
+  v_proposed_date timestamptz;
+  v_proposed_team_name text;
+  v_request public.championship_requests;
+begin
+  if v_uid is null then
+    raise exception 'Not authenticated' using errcode = '42501';
+  end if;
+
+  select c.community_id into v_community_id
+    from public.championships c
+   where c.id = p_championship_id
+     and c.deleted_at is null;
+
+  if v_community_id is null then
+    raise exception 'Championship not found' using errcode = 'P0002';
+  end if;
+
+  select t.* into v_team
+    from public.championship_teams t
+   where t.id = p_requested_by_team_id
+     and t.deleted_at is null;
+
+  if not found then
+    raise exception 'Championship team not found' using errcode = 'P0002';
+  end if;
+
+  v_is_admin := public.current_user_has_community_role(v_community_id, array['owner', 'admin'])
+    or public.current_user_has_community_capability(v_community_id, 'community.members.manage');
+
+  v_is_active_member := public.current_user_is_active_community_member(v_community_id)
+    or public.current_user_has_community_role(v_community_id);
+
+  v_is_captain := v_is_active_member
+    and v_team.championship_id = p_championship_id
+    and v_team.captain_player_id is not null
+    and public.player_is_linked_to_current_user(v_team.captain_player_id);
+
+  if not (v_is_admin or v_is_captain) then
+    raise exception 'Not authorized to create a request for this team' using errcode = '42501';
+  end if;
+
+  if v_team.championship_id is distinct from p_championship_id then
+    raise exception 'Team does not belong to this championship' using errcode = '22023';
+  end if;
+
+  if p_kind = 'reschedule_round' then
+    if p_round_id is null or p_proposed_date is null then
+      raise exception 'round_id and proposed_date are required for reschedule_round'
+        using errcode = '22023';
+    end if;
+
+    select r.* into v_round
+      from public.championship_rounds r
+     where r.id = p_round_id
+       and r.deleted_at is null
+     for share;
+
+    if not found then
+      raise exception 'Championship round not found' using errcode = 'P0002';
+    end if;
+
+    if v_round.championship_id is distinct from p_championship_id then
+      raise exception 'Round does not belong to this championship' using errcode = '22023';
+    end if;
+
+    if v_round.team_a_id is null
+       or v_round.team_b_id is null
+       or p_requested_by_team_id not in (v_round.team_a_id, v_round.team_b_id) then
+      raise exception 'Team does not participate in this round' using errcode = '22023';
+    end if;
+
+    if v_round.session_id is not null then
+      raise exception 'Cannot request reschedule for a round already linked to a session'
+        using errcode = '22023';
+    end if;
+
+    v_round_id := p_round_id;
+    v_proposed_date := p_proposed_date;
+    v_proposed_team_name := null;
+  elsif p_kind = 'rename_team' then
+    v_proposed_team_name := nullif(pg_catalog.btrim(p_proposed_team_name), '');
+    if v_proposed_team_name is null then
+      raise exception 'proposed_team_name is required for rename_team' using errcode = '22023';
+    end if;
+
+    v_round_id := null;
+    v_proposed_date := null;
+  else
+    raise exception 'Invalid championship request kind' using errcode = '22023';
+  end if;
+
+  if v_is_captain then
+    v_requested_by_player_id := v_team.captain_player_id;
+  else
+    v_requested_by_player_id := coalesce(
+      public.current_user_active_player_id(),
+      (
+        select p.id
+          from public.players p
+         where p.user_id = v_uid
+           and p.deleted_at is null
+         limit 1
+      )
+    );
+  end if;
+
+  insert into public.championship_requests (
+    championship_id,
+    kind,
+    status,
+    requested_by_user_id,
+    requested_by_player_id,
+    requested_by_team_id,
+    round_id,
+    proposed_date,
+    proposed_team_name
+  ) values (
+    p_championship_id,
+    p_kind,
+    'pending',
+    v_uid,
+    v_requested_by_player_id,
+    p_requested_by_team_id,
+    v_round_id,
+    v_proposed_date,
+    v_proposed_team_name
+  )
+  returning * into v_request;
+
+  return v_request;
+end;
+$$;
+
+revoke all on function public.create_championship_request(uuid, text, uuid, uuid, timestamptz, text)
+  from public, anon;
+grant execute on function public.create_championship_request(uuid, text, uuid, uuid, timestamptz, text)
+  to authenticated;

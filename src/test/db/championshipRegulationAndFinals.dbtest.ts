@@ -720,6 +720,34 @@ if (!isTestDatabaseConfigured()) {
     assert.equal(byId.get(otherChampReserveId)!.skipped, false);
   });
 
+  test('create_championship_request recusa reserva aberta e playoff sem times definidos', async () => {
+    const s = await setupScene();
+    const openReserveId = randomUUID();
+    const unresolvedThirdId = randomUUID();
+    const unresolvedFinalId = randomUUID();
+    const scheduledDate = '2027-02-09T00:05:00.000Z';
+    const proposedDate = '2027-02-23T00:05:00.000Z';
+
+    await db.query(
+      `insert into public.championship_rounds (
+         id, championship_id, round, stage, slot_index, seed_a, seed_b, team_a_id, team_b_id, scheduled_date, local_id
+       ) values
+         ($1, $4, 8, 'reserve', 2, null, null, null, null, $5::timestamptz, 'req-open-reserve'),
+         ($2, $4, 9, 'third_place', 1, 3, 4, null, null, $5::timestamptz, 'req-open-3rd'),
+         ($3, $4, 9, 'final', 2, 1, 2, null, null, $5::timestamptz, 'req-open-final')`,
+      [openReserveId, unresolvedThirdId, unresolvedFinalId, s.championshipId, scheduledDate],
+    );
+
+    for (const roundId of [openReserveId, unresolvedThirdId, unresolvedFinalId]) {
+      await expectCode(
+        s.capA.userId,
+        `select * from public.create_championship_request($1, 'reschedule_round', $2, $3, $4::timestamptz, null)`,
+        [s.championshipId, s.teamAId, roundId, proposedDate],
+        '22023',
+      );
+    }
+  });
+
   test('regressao W.O.: jogo walkover com sets 25x0 nao gera career_events ao finalizar sessao', async () => {
     const s = await setupScene();
 

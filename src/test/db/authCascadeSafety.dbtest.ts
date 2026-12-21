@@ -276,6 +276,67 @@ if (!isTestDatabaseConfigured()) {
     }
   });
 
+  test('excluir conta anonimiza os tres atores de championship_requests mantendo o pedido', async () => {
+    await client.query('begin');
+    try {
+      const owner = await newUser('owner-champ-req@test.local');
+      const actor = await newUser('actor-champ-req@test.local');
+      const community = (
+        await client.query(
+          "insert into public.communities(name,owner_id) values('Grupo Liga',$1) returning id",
+          [owner],
+        )
+      ).rows[0].id;
+      const championship = (
+        await client.query(
+          `insert into public.championships(
+             owner_id,community_id,name,format,recurrence_days_of_week,recurrence_time,recurrence_start_date
+           ) values($1,$2,'Liga Cascade','round_robin',array[2],'20:00','2026-12-22') returning id`,
+          [owner, community],
+        )
+      ).rows[0].id;
+      const team = (
+        await client.query(
+          `insert into public.championship_teams(championship_id,name,player_ids)
+           values($1,'Time Cascade','{}') returning id`,
+          [championship],
+        )
+      ).rows[0].id;
+      const reqId = (
+        await client.query(
+          `insert into public.championship_requests(
+             championship_id,kind,status,requested_by_user_id,requested_by_team_id,
+             proposed_team_name,accepted_by_user_id,approved_by_user_id
+           ) values($1,'rename_team','approved',$2,$3,'Novo Nome',$2,$2) returning id`,
+          [championship, actor, team],
+        )
+      ).rows[0].id;
+
+      await client.query('alter table public.players disable trigger audit_players');
+      await client.query(
+        'alter table public.players disable trigger trg_guard_player_account_identity_history',
+      );
+      await client.query('alter table public.players disable trigger trg_guard_player_user_id');
+      await client.query('delete from auth.users where id=$1', [actor]);
+
+      const { rows } = await client.query(
+        `select status,requested_by_user_id,accepted_by_user_id,approved_by_user_id
+           from public.championship_requests where id=$1`,
+        [reqId],
+      );
+      assert.deepEqual(rows, [
+        {
+          status: 'approved',
+          requested_by_user_id: null,
+          accepted_by_user_id: null,
+          approved_by_user_id: null,
+        },
+      ]);
+    } finally {
+      await client.query('rollback');
+    }
+  });
+
   test('an account delete that touches two dying parents of one row still anonymises it', async () => {
     // session_organizer_assignments references the dying account directly (organizer_user_id,
     // assigned_by_user_id) AND references community_memberships, which is itself destroyed by
@@ -389,6 +450,7 @@ if (!isTestDatabaseConfigured()) {
       rows.map((row) => row.child),
       [
         'athlete_signup_invitations',
+        'championship_requests',
         'community_members',
         'modification_logs',
         'players',

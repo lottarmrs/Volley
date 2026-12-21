@@ -729,6 +729,12 @@ if (!isTestDatabaseConfigured()) {
       [req.id],
       '22023',
     );
+    await expectCode(
+      s.captainB.userId,
+      `select * from public.respond_championship_request($1, null)`,
+      [req.id],
+      '22023',
+    );
 
     const { rows: acceptedRows } = await asUser<{
       status: string;
@@ -756,6 +762,12 @@ if (!isTestDatabaseConfigured()) {
     await expectCode(
       s.organizer.userId,
       `select * from public.decide_championship_request($1, 'accept')`,
+      [req.id],
+      '22023',
+    );
+    await expectCode(
+      s.organizer.userId,
+      `select * from public.decide_championship_request($1, null)`,
       [req.id],
       '22023',
     );
@@ -882,6 +894,39 @@ if (!isTestDatabaseConfigured()) {
     );
     await expectCode(
       s.captainA.userId,
+      `select * from public.respond_championship_request($1, 'accept')`,
+      [createdRows[0].id],
+      '42501',
+    );
+  });
+
+  test('capitao removido da comunidade perde acesso as 3 acoes de capitao', async () => {
+    const s = await setupScene();
+    const { rows: createdRows } = await asUser<{ id: string }>(
+      s.captainA.userId,
+      `select * from public.create_championship_request($1, 'reschedule_round', $2, $3, $4::timestamptz, null)`,
+      [s.championshipId, s.teamAId, s.roundABId, '2026-12-31T23:00:00.000Z'],
+    );
+
+    await db.query(
+      'delete from public.community_memberships where community_id = $1 and user_id = any($2::uuid[])',
+      [s.communityId, [s.captainA.userId, s.captainB.userId]],
+    );
+
+    await expectCode(
+      s.captainA.userId,
+      'select * from public.set_championship_team_court_positions($1, $2::jsonb)',
+      [s.teamAId, JSON.stringify({ pos1: s.captainA.playerId })],
+      '42501',
+    );
+    await expectCode(
+      s.captainA.userId,
+      `select * from public.create_championship_request($1, 'rename_team', $2, null, null, 'Sem Vinculo')`,
+      [s.championshipId, s.teamAId],
+      '42501',
+    );
+    await expectCode(
+      s.captainB.userId,
       `select * from public.respond_championship_request($1, 'accept')`,
       [createdRows[0].id],
       '42501',

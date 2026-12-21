@@ -113,6 +113,7 @@ declare
   v_uid uuid := (select auth.uid());
   v_team public.championship_teams;
   v_community_id uuid;
+  v_is_active_member boolean;
   v_is_captain boolean;
   v_is_authorized boolean;
 begin
@@ -139,7 +140,11 @@ begin
     raise exception 'Championship not found' using errcode = 'P0002';
   end if;
 
-  v_is_captain := v_team.captain_player_id is not null
+  v_is_active_member := public.current_user_is_active_community_member(v_community_id)
+    or public.current_user_has_community_role(v_community_id);
+
+  v_is_captain := v_is_active_member
+    and v_team.captain_player_id is not null
     and public.player_is_linked_to_current_user(v_team.captain_player_id);
 
   v_is_authorized := v_is_captain
@@ -332,6 +337,7 @@ declare
   v_team public.championship_teams;
   v_round public.championship_rounds;
   v_is_admin boolean;
+  v_is_active_member boolean;
   v_is_captain boolean;
   v_requested_by_player_id uuid;
   v_round_id uuid;
@@ -364,7 +370,11 @@ begin
   v_is_admin := public.current_user_has_community_role(v_community_id, array['owner', 'admin'])
     or public.current_user_has_community_capability(v_community_id, 'community.members.manage');
 
-  v_is_captain := v_team.championship_id = p_championship_id
+  v_is_active_member := public.current_user_is_active_community_member(v_community_id)
+    or public.current_user_has_community_role(v_community_id);
+
+  v_is_captain := v_is_active_member
+    and v_team.championship_id = p_championship_id
     and v_team.captain_player_id is not null
     and public.player_is_linked_to_current_user(v_team.captain_player_id);
 
@@ -485,6 +495,7 @@ declare
   v_opponent_captain_id uuid;
   v_requesting_captain_id uuid;
   v_is_admin boolean;
+  v_is_active_member boolean;
   v_is_opponent_captain boolean := false;
   v_is_self_captain boolean := false;
   v_accepted_by_captain_id uuid := null;
@@ -493,7 +504,7 @@ begin
     raise exception 'Not authenticated' using errcode = '42501';
   end if;
 
-  if p_action not in ('accept', 'reject') then
+  if p_action is null or p_action not in ('accept', 'reject') then
     raise exception 'Invalid request response action' using errcode = '22023';
   end if;
 
@@ -545,7 +556,11 @@ begin
      where t.id = v_request.requested_by_team_id
        and t.championship_id = v_request.championship_id;
 
-    v_is_opponent_captain := v_opponent_captain_id is not null
+    v_is_active_member := public.current_user_is_active_community_member(v_community_id)
+      or public.current_user_has_community_role(v_community_id);
+
+    v_is_opponent_captain := v_is_active_member
+      and v_opponent_captain_id is not null
       and public.player_is_linked_to_current_user(v_opponent_captain_id);
 
     v_is_self_captain := v_requesting_captain_id is not null
@@ -605,7 +620,7 @@ begin
     raise exception 'Not authenticated' using errcode = '42501';
   end if;
 
-  if p_action not in ('approve', 'reject') then
+  if p_action is null or p_action not in ('approve', 'reject') then
     raise exception 'Invalid request decision action' using errcode = '22023';
   end if;
 

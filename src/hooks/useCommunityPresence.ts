@@ -48,12 +48,18 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
   const queryClient = useQueryClient();
   const communitiesRef = useRef(communities);
   const onErrorRef = useRef(onError);
+  const mutationVersionRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(userId);
   useEffect(() => {
     communitiesRef.current = communities;
   }, [communities]);
   useEffect(() => {
     onErrorRef.current = onError;
   }, [onError]);
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+    mutationVersionRef.current += 1;
+  }, [userId]);
 
   const [localRecords, setLocalRecords] = useState<CommunityPresence[]>(() =>
     loadFromStorage<CommunityPresence[]>(STORAGE_KEYS.communityPresence, []),
@@ -114,6 +120,7 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
       const previousRecords = queryClient.getQueryData<CommunityPresence[]>(
         queryKeys.presenca(userId),
       );
+      const version = ++mutationVersionRef.current;
       presenceRecordsRef.current = nextRecords;
       queryClient.setQueryData(queryKeys.presenca(userId), nextRecords);
       void savePresenceOnline({
@@ -121,9 +128,15 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
         record: normalizeRecordCloudId(nextRecord, existing),
         communities: communitiesRef.current,
       }).then((result) => {
+        const sameUser = activeUserIdRef.current === userId;
         if (result.ok) {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
-        } else {
+          if (sameUser) {
+            void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
+          }
+          return;
+        }
+        if (!sameUser) return;
+        if (mutationVersionRef.current === version) {
           if (previousRecords !== undefined) {
             queryClient.setQueryData(queryKeys.presenca(userId), previousRecords);
             presenceRecordsRef.current = assemblePresenceRecords({
@@ -133,8 +146,10 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
           } else {
             void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
           }
-          onErrorRef.current?.(result.error.message);
+        } else {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.presenca(userId) });
         }
+        onErrorRef.current?.(result.error.message);
       });
     },
     [isOnline, queryClient, userId],

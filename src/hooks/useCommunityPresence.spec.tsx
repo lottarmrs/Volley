@@ -427,4 +427,74 @@ describe('useCommunityPresence (online mode)', () => {
       await Promise.all([firstPromise, secondPromise]);
     });
   });
+
+  it('does not erase a newer optimistic tap when an earlier write fails out of order', async () => {
+    const onError = vi.fn();
+    let resolveFirst!: (val: ReturnType<typeof productError>) => void;
+    let resolveSecond!: (val: ReturnType<typeof appOk<CommunityPresence>>) => void;
+    const firstPromise = new Promise<ReturnType<typeof productError>>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondPromise = new Promise<ReturnType<typeof appOk<CommunityPresence>>>((resolve) => {
+      resolveSecond = resolve;
+    });
+    vi.mocked(savePresenceOnline)
+      .mockReturnValueOnce(firstPromise)
+      .mockReturnValueOnce(secondPromise);
+
+    const { client, wrapper } = makeWrapper();
+    const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
+    const setQueryDataSpy = vi.spyOn(client, 'setQueryData');
+    const { result } = renderHook(
+      () =>
+        useCommunityPresence({
+          online: true,
+          userId: 'u1',
+          communities: onlineCommunities,
+          onError,
+        }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    invalidateSpy.mockClear();
+    setQueryDataSpy.mockClear();
+
+    let resolveRefetch!: (val: CommunityPresence[]) => void;
+    vi.mocked(fetchMyPresence).mockReturnValueOnce(
+      new Promise<CommunityPresence[]>((resolve) => {
+        resolveRefetch = resolve;
+      }),
+    );
+
+    act(() => {
+      result.current.setPresenceStatus('comm-app-1', 'p2', 'present');
+      result.current.setPresenceStatus('comm-app-1', 'p3', 'maybe');
+    });
+    expect(setQueryDataSpy).toHaveBeenCalledTimes(2);
+    setQueryDataSpy.mockClear();
+
+    await act(async () => {
+      resolveFirst(productError('cloud_unavailable', 'Falha no primeiro toque.'));
+      await firstPromise;
+    });
+
+    expect(onError).toHaveBeenCalledWith('Falha no primeiro toque.');
+    expect(setQueryDataSpy).not.toHaveBeenCalled();
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.presenca('u1') });
+    expect(
+      client
+        .getQueryData<CommunityPresence[]>(queryKeys.presenca('u1'))
+        ?.find((item) => item.date === todayDate())?.items,
+    ).toEqual([
+      { playerId: 'p1', status: 'present' },
+      { playerId: 'p2', status: 'present' },
+      { playerId: 'p3', status: 'maybe' },
+    ]);
+
+    await act(async () => {
+      resolveRefetch(makeOnlineRecords());
+      resolveSecond(appOk(vi.mocked(savePresenceOnline).mock.calls[1][0].record));
+      await secondPromise;
+    });
+  });
 });

@@ -88,6 +88,7 @@ import {
 } from '../application/championshipUseCases';
 import { linkRoundToSessionOnline } from '../application/championshipWrites';
 import { appOk, productError, type AppResult } from '@app/appResult';
+import { OFFLINE_MESSAGE } from '@app/onlineErrors';
 import { UnsavedGuardHost } from '../components/common/GuardedLink';
 import { startQuickPelada } from '../application/peladaFlowUseCases';
 import { clearAccountEntitiesFromStorage } from '../application/accountStorageCleanup';
@@ -203,9 +204,13 @@ export function AppShell() {
   const [cloudRefreshing, setCloudRefreshing] = useState(false);
   const [lastCloudRefreshAt, setLastCloudRefreshAt] = useState<string | null>(null);
   const refreshCloudData = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error(OFFLINE_MESSAGE);
+    }
     setCloudRefreshing(true);
     try {
-      await queryClient.invalidateQueries();
+      await queryClient.invalidateQueries({ refetchType: 'none' });
+      await queryClient.refetchQueries({ type: 'active' }, { throwOnError: true });
       setLastCloudRefreshAt(new Date().toISOString());
     } finally {
       setCloudRefreshing(false);

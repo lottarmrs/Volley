@@ -55,6 +55,18 @@ describe('AccountSyncView online status', () => {
     expect(screen.getByText(/Última atualização:/i)).toBeTruthy();
   });
 
+  it('disables manual refresh and ignores Ctrl+S when offline', () => {
+    const onRefreshCloudData = vi.fn().mockResolvedValue(undefined);
+    renderAccount({ isOnline: false, onRefreshCloudData });
+
+    const refreshButton = screen.getByRole('button', { name: /Atualizar dados da nuvem/i });
+    expect(refreshButton.hasAttribute('disabled')).toBe(true);
+
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true });
+    fireEvent.keyDown(window, { key: 's', metaKey: true });
+    expect(onRefreshCloudData).not.toHaveBeenCalled();
+  });
+
   it('calls onRefreshCloudData when clicking Atualizar dados da nuvem or pressing Ctrl+S', async () => {
     const onRefreshCloudData = vi.fn().mockResolvedValue(undefined);
     renderAccount({ onRefreshCloudData });

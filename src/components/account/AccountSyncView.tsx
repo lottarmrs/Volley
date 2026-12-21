@@ -36,14 +36,14 @@ export function AccountSyncView({
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        if (!actionLoading && !model.refreshing) {
+        if (!actionLoading && !model.refreshing && model.isOnline) {
           void handleAction('Atualizar dados da nuvem', () => dispatch({ kind: 'refresh' }));
         }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [actionLoading, model.refreshing, dispatch]);
+  }, [actionLoading, model.refreshing, model.isOnline, dispatch]);
 
   const cloudHealth = buildCloudHealthViewModel({
     isSupabaseConfigured: model.isSupabaseConfigured,
@@ -202,7 +202,7 @@ export function AccountSyncView({
               onClick={() =>
                 handleAction('Atualizar dados da nuvem', () => dispatch({ kind: 'refresh' }))
               }
-              disabled={actionLoading || model.refreshing}
+              disabled={actionLoading || model.refreshing || !model.isOnline}
               className="btn btn-primary btn-block justify-center gap-3 p-4 h-auto min-h-[44px] uppercase text-xs tracking-wider font-extrabold shadow-md hover:shadow-lg transition-all"
             >
               {actionLoading || model.refreshing ? (

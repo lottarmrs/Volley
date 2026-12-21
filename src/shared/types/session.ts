@@ -147,6 +147,27 @@ export interface ChampionshipRecurrenceRule {
   endDate?: string | null;
 }
 
+export type ChampionshipRoundStage = 'group' | 'reserve' | 'third_place' | 'final';
+
+export interface ChampionshipRegulation {
+  setTargets?: number[];
+  tieBreakMethod?: 'direct_3' | 'win_by_2';
+  gamesPerWeek?: number;
+  slotTimes?: string[];
+  preventConsecutiveByes?: boolean;
+  includeReserveSlot?: boolean;
+  playoffs?: {
+    enabled: boolean;
+    thirdPlace: boolean;
+    final: boolean;
+  };
+  standingsRules?: StandingRule[];
+  walkoverScore?: {
+    setsWon: number;
+    setPoints: number;
+  };
+}
+
 export interface Championship {
   id: string;
   communityId: string;
@@ -155,9 +176,14 @@ export interface Championship {
   classificationPoints: {
     win: number;
     loss: number;
+    win20?: number;
+    loss02?: number;
+    win21?: number;
+    loss12?: number;
     walkoverWin?: number;
     walkoverLoss?: number;
   };
+  regulation?: ChampionshipRegulation;
   recurrenceRule: ChampionshipRecurrenceRule;
   cloudId?: string;
   syncStatus?: CloudSyncStatus;
@@ -205,8 +231,13 @@ export interface ChampionshipRound {
   id: string;
   championshipId: string;
   round: number;
-  teamAId: string; // ChampionshipTeam.id
-  teamBId: string; // ChampionshipTeam.id
+  teamAId: string | null; // ChampionshipTeam.id
+  teamBId: string | null; // ChampionshipTeam.id
+  stage?: ChampionshipRoundStage;
+  slotIndex?: number;
+  seedA?: number;
+  seedB?: number;
+  label?: string;
   scheduledDate: string;
   skipped: boolean;
   sessionId?: string;
@@ -220,6 +251,8 @@ export interface ChampionshipRound {
 export type StandingRule =
   | 'wins'
   | 'classificationPoints'
+  | 'setAverage'
+  | 'pointAverage'
   | 'pointDifference'
   | 'pointsFor'
   | 'headToHead'
@@ -257,6 +290,10 @@ export interface TournamentConfig {
   classificationPoints: {
     win: number;
     loss: number;
+    win20?: number;
+    loss02?: number;
+    win21?: number;
+    loss12?: number;
     walkoverWin?: number;
     walkoverLoss?: number;
   };
@@ -345,7 +382,7 @@ export interface Game {
   type: SessionType;
   sequenceNumber: number;
   round?: number;
-  stage?: 'group' | 'semifinal' | 'final' | 'third_place' | 'free_play';
+  stage?: 'group' | 'reserve' | 'semifinal' | 'final' | 'third_place' | 'free_play';
   groupId?: string | null;
   teamAId: string;
   teamBId: string;

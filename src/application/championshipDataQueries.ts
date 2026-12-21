@@ -89,8 +89,8 @@ export function assembleChampionshipBundle(input: {
   const rounds = activeRounds.map((round) => ({
     ...round,
     championshipId: translateId(championshipAppIds, round.championshipId),
-    teamAId: translateId(teamAppIds, round.teamAId),
-    teamBId: translateId(teamAppIds, round.teamBId),
+    teamAId: round.teamAId ? translateId(teamAppIds, round.teamAId) : null,
+    teamBId: round.teamBId ? translateId(teamAppIds, round.teamBId) : null,
   }));
 
   const requests = input.requests.map((request) => ({

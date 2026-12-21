@@ -54,8 +54,8 @@ export function buildAgendaItems(input: AgendaInput): AgendaItem[] {
     .map((round): AgendaItem | null => {
       const championship = championshipById.get(round.championshipId);
       if (!championship || !nameByCommunity.has(championship.communityId)) return null;
-      const teamA = teamById.get(round.teamAId)?.name ?? 'Time A';
-      const teamB = teamById.get(round.teamBId)?.name ?? 'Time B';
+      const teamA = round.teamAId ? (teamById.get(round.teamAId)?.name ?? 'Time A') : 'Time A';
+      const teamB = round.teamBId ? (teamById.get(round.teamBId)?.name ?? 'Time B') : 'Time B';
       return {
         id: `round:${round.id}`,
         kind: 'round' as const,

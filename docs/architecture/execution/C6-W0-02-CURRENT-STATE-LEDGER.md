@@ -53,7 +53,7 @@ Inventoried entities: **31**.
 - `active session pointer` — useSessions.ts no longer reads or writes activeSession (Part 6); kept in STORAGE_KEYS only for accountStorageCleanup.ts and legacy migrations.ts.
 - `best divisions cache` — Read only by the migration importer; no production writer. N2.22 lists legacy best-division mirrors as RETIRE. Removal candidate with zero live readers.
 - `selected division index` — Dead key: no reader or writer anywhere in src, including the migration importer. Only the clearLocalDomainCache sweep touches it. Strongest W14 removal candidate.
-- `last session config` — No live writer remains in AppShell.tsx; kept in STORAGE_KEYS for accountStorageCleanup.ts and legacy migrations.ts.
+- `last session config` — Written dynamically by useSessionWizard via sessionLifecycleUseCases; no domain authority.
 - `sync issue ledger` — syncIssueLedger.ts was retired along with syncService.ts in Part 5 (2026-12-21); only the STORAGE_KEYS.syncIssueLedger constant remains frozen under AF-FREEZE-007 until final localStorage cleanup.
 
 # 3. Inventory
@@ -587,9 +587,9 @@ Dead key: no reader or writer anywhere in src, including the migration importer.
 | Payload key | — |
 | Local storage key | `lastSelectedPlayerIds` |
 | Cloud table / RPC | — |
-| Legacy writers | — |
+| Legacy writers | `hooks/useSessionWizard.ts` |
 | Legacy readers | `hooks/useSessionWizard.ts`<br>`logic/migrations.ts` |
-| Current authority | Local device convenience read only; no live writer remains. |
+| Current authority | Local device wizard convenience state. |
 | Current merge | None. |
 | Lifecycle fields | — |
 | FK / delete | n/a |
@@ -598,7 +598,7 @@ Dead key: no reader or writer anywhere in src, including the migration importer.
 | Migration class | `MOVE_TO_INDEXEDDB` |
 | Remaining surfaces | `components/session/SessionWizard.tsx` |
 
-An ID array used as convenience state; must not become canonical roster authority (GINV-DATA-003).
+An ID array written dynamically by useSessionWizard via sessionLifecycleUseCases; convenience state only and must not become canonical roster authority (GINV-DATA-003).
 
 ## last session config
 
@@ -608,9 +608,9 @@ An ID array used as convenience state; must not become canonical roster authorit
 | Payload key | — |
 | Local storage key | `lastSessionConfig` |
 | Cloud table / RPC | — |
-| Legacy writers | — |
+| Legacy writers | `hooks/useSessionWizard.ts` |
 | Legacy readers | `logic/migrations.ts` |
-| Current authority | Legacy migration importer only; no live writer remains. |
+| Current authority | Local device wizard convenience state. |
 | Current merge | None. |
 | Lifecycle fields | — |
 | FK / delete | n/a |
@@ -619,7 +619,7 @@ An ID array used as convenience state; must not become canonical roster authorit
 | Migration class | `RETIRE` |
 | Remaining surfaces | `components/session/SessionWizard.tsx` |
 
-No live writer remains in AppShell.tsx; kept in STORAGE_KEYS for accountStorageCleanup.ts and legacy migrations.ts.
+Written dynamically by useSessionWizard via sessionLifecycleUseCases; no domain authority.
 
 ## championship requests
 

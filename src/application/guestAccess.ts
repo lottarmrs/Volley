@@ -70,7 +70,7 @@ const ACCOUNT_ONLY_AREAS: { prefix: string; area: AccountOnlyArea }[] = [
 const DEFAULT_ACCOUNT_ONLY_AREA: AccountOnlyArea = {
   title: 'Esta área precisa de conta',
   reason:
-    'O modo local guarda a pelada deste navegador. Tudo que atravessa dispositivos ou pessoas mora na conta.',
+    'Todos os grupos, peladas, avaliações e ligas vivem na nuvem. Entre na sua conta para continuar.',
 };
 
 /** `/comunidades/:id/sessoes/:id/inscricao` nao e um prefixo, entao a rota da

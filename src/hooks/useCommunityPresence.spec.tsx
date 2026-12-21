@@ -59,13 +59,13 @@ function makeOnlineRecords(): CommunityPresence[] {
   ];
 }
 
-describe('useCommunityPresence (local mode)', () => {
+describe('useCommunityPresence (unauthenticated / online-only)', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
   });
 
-  it('hydrates from localStorage with zero arguments and exposes online=false', () => {
+  it('ignores localStorage and returns an empty list when unauthenticated', () => {
     const saved: CommunityPresence[] = [
       {
         communityId: 'comm-1',
@@ -76,17 +76,23 @@ describe('useCommunityPresence (local mode)', () => {
       },
     ];
     localStorage.setItem(STORAGE_KEYS.communityPresence, JSON.stringify(saved));
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const removeItemSpy = vi.spyOn(Storage.prototype, 'removeItem');
 
     const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useCommunityPresence(), { wrapper });
 
     expect(result.current.online).toBe(false);
     expect(result.current.loading).toBe(false);
-    expect(result.current.presenceRecords).toEqual(saved);
-    expect(result.current.getPresence('comm-1')).toEqual(saved[0]);
+    expect(result.current.presenceRecords).toEqual([]);
+    expect(result.current.getPresence('comm-1')).toBeNull();
+    expect(getItemSpy).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(removeItemSpy).not.toHaveBeenCalled();
   });
 
-  it('persists presence mutations to localStorage and filters present players', async () => {
+  it('ignores presence mutations and refresh when unauthenticated', async () => {
     const players = [makePlayer('p1', true), makePlayer('p2', false), makePlayer('p3', true)];
     const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useCommunityPresence(), { wrapper });
@@ -95,54 +101,18 @@ describe('useCommunityPresence (local mode)', () => {
       result.current.setPresenceStatus('comm-1', 'p2', 'absent');
       result.current.addGuest('comm-1', ' Convidado ');
       result.current.selectFrequentPlayers('comm-1', players);
-    });
-
-    expect(result.current.getPresentPlayers('comm-1', players).map((p) => p.id)).toEqual([
-      'p1',
-      'p3',
-    ]);
-    expect(result.current.getPresence('comm-1')?.items).toEqual(
-      expect.arrayContaining([
-        { playerId: 'p2', status: 'absent' },
-        { temporaryName: 'Convidado', status: 'guest' },
-        { playerId: 'p1', status: 'present' },
-        { playerId: 'p3', status: 'present' },
-      ]),
-    );
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.communityPresence)!)).toHaveLength(1);
-
-    act(() => {
+      result.current.useLastPresence('comm-1');
       result.current.clearPresence('comm-1');
     });
-    expect(result.current.getPresence('comm-1')?.items).toEqual([]);
 
     await act(async () => {
       await result.current.refresh();
     });
+
+    expect(result.current.presenceRecords).toEqual([]);
+    expect(result.current.getPresentPlayers('comm-1', players)).toEqual([]);
+    expect(savePresenceOnline).not.toHaveBeenCalled();
     expect(fetchMyPresence).not.toHaveBeenCalled();
-  });
-
-  it('reuses the most recent previous presence record in local mode', () => {
-    const seeded: CommunityPresence[] = [
-      {
-        communityId: 'comm-1',
-        date: '2026-01-10',
-        items: [{ playerId: 'p1', status: 'present' }],
-        updatedAt: '2026-01-10T20:00:00.000Z',
-      },
-    ];
-    localStorage.setItem(STORAGE_KEYS.communityPresence, JSON.stringify(seeded));
-
-    const { wrapper } = makeWrapper();
-    const { result } = renderHook(() => useCommunityPresence(), { wrapper });
-
-    act(() => {
-      result.current.useLastPresence('comm-1');
-    });
-
-    expect(result.current.getPresence('comm-1')?.items).toEqual([
-      { playerId: 'p1', status: 'present' },
-    ]);
   });
 });
 
@@ -153,10 +123,9 @@ describe('useCommunityPresence (online mode)', () => {
     vi.mocked(fetchMyPresence).mockResolvedValue(makeOnlineRecords());
   });
 
-  it('loads from queryKeys.presenca(userId), clears legacy localStorage once, and never writes back', async () => {
-    localStorage.setItem(STORAGE_KEYS.communityPresence, JSON.stringify([{ communityId: 'old' }]));
-
+  it('loads from queryKeys.presenca(userId) without touching localStorage', async () => {
     const { client, wrapper } = makeWrapper();
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
     const removeItemSpy = vi.spyOn(Storage.prototype, 'removeItem');
 
@@ -178,9 +147,9 @@ describe('useCommunityPresence (online mode)', () => {
     expect(fetchMyPresence).toHaveBeenCalledWith(onlineCommunities);
     expect(client.getQueryState(queryKeys.presenca('u1'))?.status).toBe('success');
     expect(result.current.presenceRecords.every((r) => r.communityId === 'comm-app-1')).toBe(true);
-    expect(localStorage.getItem(STORAGE_KEYS.communityPresence)).toBeNull();
-    expect(removeItemSpy).toHaveBeenCalledWith(STORAGE_KEYS.communityPresence);
-    expect(setItemSpy).not.toHaveBeenCalledWith(STORAGE_KEYS.communityPresence, expect.anything());
+    expect(getItemSpy).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(removeItemSpy).not.toHaveBeenCalled();
   });
 
   it('re-translates cached communityId synchronously when communities arrive late', async () => {

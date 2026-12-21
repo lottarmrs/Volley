@@ -29,7 +29,6 @@ export interface ShellApi {
   wizard: ReturnType<typeof useSessionWizard>;
   currentDeviceId: string;
   sessionDraft: SessionDraft | null;
-  pendingChanges: number;
   activeSessionCommunityId: string | null;
   handleFinishSession: () => void;
   createSessionFromCommunity: (

@@ -116,7 +116,6 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
   const { canEditRules: podeAdministrar } = useCommunityPermissions(community ?? null);
   const { allowed: canManageSessions } = useCanManageSessions(community ?? null);
   const canManageRounds = podeAdministrar || canManageSessions;
-  const isOnline = Boolean(championships.online);
 
   const authState = auth?.state;
   const accountPlayerId =
@@ -238,13 +237,14 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
   const requests = (championships.championshipRequests || []).filter(
     (r) => r.championshipId === championship.id,
   );
-  const canCreateRequest = podeAdministrar || myCaptainTeamIds.size > 0 || !isOnline;
-  const requestableTeams =
-    podeAdministrar || !isOnline ? teams : teams.filter((t) => myCaptainTeamIds.has(t.id));
+  const canCreateRequest = podeAdministrar || myCaptainTeamIds.size > 0;
+  const requestableTeams = podeAdministrar
+    ? teams
+    : teams.filter((t) => myCaptainTeamIds.has(t.id));
   const effectivePedidoTimeId =
     pedidoTimeId && requestableTeams.some((t) => t.id === pedidoTimeId)
       ? pedidoTimeId
-      : !podeAdministrar && isOnline && requestableTeams.length === 1
+      : !podeAdministrar && requestableTeams.length === 1
         ? requestableTeams[0].id
         : '';
   const hasSetRegulation =
@@ -274,7 +274,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
     if (effectivePedidoTimeId) {
       return r.teamAId === effectivePedidoTimeId || r.teamBId === effectivePedidoTimeId;
     }
-    if (!podeAdministrar && isOnline) {
+    if (!podeAdministrar) {
       return myCaptainTeamIds.has(r.teamAId) || myCaptainTeamIds.has(r.teamBId);
     }
     return true;
@@ -1079,7 +1079,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
                     value={effectivePedidoTimeId}
                     onChange={(e) => setPedidoTimeId(e.target.value)}
                   >
-                    {(podeAdministrar || !isOnline || requestableTeams.length !== 1) && (
+                    {(podeAdministrar || requestableTeams.length !== 1) && (
                       <option value="">Selecione...</option>
                     )}
                     {requestableTeams.map((t) => (
@@ -1163,7 +1163,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
               );
               const canRespondAsOpponent =
                 request.status === 'pending' &&
-                (podeAdministrar || (isOpponentCaptain && !isRequestingTeamCaptain) || !isOnline);
+                (podeAdministrar || (isOpponentCaptain && !isRequestingTeamCaptain));
               const showRequestActions = aberta && (canRespondAsOpponent || canManageRounds);
 
               return (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   saveLocalWhatsAppListDraft,
@@ -14,7 +14,6 @@ import {
   fetchMyWhatsApp,
 } from '../application/whatsappDataQueries';
 import { saveWhatsAppDraftOnline, saveWhatsAppTemplateOnline } from '../application/whatsappWrites';
-import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../storage/localStorageRepository';
 import type { Community, WhatsAppListDraft, WhatsAppListTemplate } from '../types';
 
 export interface UseWhatsAppListTemplatesOptions {
@@ -42,34 +41,11 @@ export function useWhatsAppListTemplates(options: UseWhatsAppListTemplatesOption
     onErrorRef.current = onError;
   }, [onError]);
 
-  const [localTemplates, setLocalTemplates] = useState<WhatsAppListTemplate[]>(() =>
-    loadFromStorage<WhatsAppListTemplate[]>(STORAGE_KEYS.whatsAppListTemplates, []),
-  );
-  const [localDrafts, setLocalDrafts] = useState<WhatsAppListDraft[]>(() =>
-    loadFromStorage<WhatsAppListDraft[]>(STORAGE_KEYS.whatsAppListDrafts, []),
-  );
-
-  useEffect(() => {
-    if (!isOnline) saveToStorage(STORAGE_KEYS.whatsAppListTemplates, localTemplates);
-  }, [isOnline, localTemplates]);
-  useEffect(() => {
-    if (!isOnline) saveToStorage(STORAGE_KEYS.whatsAppListDrafts, localDrafts);
-  }, [isOnline, localDrafts]);
-
   const query = useQuery({
     queryKey: queryKeys.whatsapp(userId ?? ''),
     queryFn: () => fetchMyWhatsApp(communitiesRef.current),
     enabled: isOnline,
   });
-
-  const clearedForUserRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isOnline || !userId || !query.isSuccess) return;
-    if (clearedForUserRef.current === userId) return;
-    clearedForUserRef.current = userId;
-    localStorage.removeItem(STORAGE_KEYS.whatsAppListTemplates);
-    localStorage.removeItem(STORAGE_KEYS.whatsAppListDrafts);
-  }, [isOnline, query.isSuccess, userId]);
 
   const remoteBundle = useMemo(() => {
     if (!isOnline || !query.data) return emptyWhatsAppBundle();
@@ -80,8 +56,8 @@ export function useWhatsAppListTemplates(options: UseWhatsAppListTemplatesOption
     });
   }, [communities, isOnline, query.data]);
 
-  const rawTemplates = isOnline ? remoteBundle.templates : localTemplates;
-  const drafts = isOnline ? remoteBundle.drafts : localDrafts;
+  const rawTemplates = remoteBundle.templates;
+  const drafts = remoteBundle.drafts;
   const rawTemplatesRef = useRef(rawTemplates);
   const draftsRef = useRef(drafts);
   useEffect(() => {
@@ -99,13 +75,8 @@ export function useWhatsAppListTemplates(options: UseWhatsAppListTemplatesOption
 
   const saveTemplate = useCallback(
     (template: WhatsAppListTemplate) => {
+      if (!isOnline || !userId) return;
       const now = new Date().toISOString();
-      if (!isOnline || !userId) {
-        setLocalTemplates((prev) =>
-          saveLocalWhatsAppListTemplate({ templates: prev, template, now }),
-        );
-        return;
-      }
       const nextTemplates = saveLocalWhatsAppListTemplate({
         templates: rawTemplatesRef.current,
         template,
@@ -130,11 +101,8 @@ export function useWhatsAppListTemplates(options: UseWhatsAppListTemplatesOption
 
   const saveDraft = useCallback(
     (draft: WhatsAppListDraft) => {
+      if (!isOnline || !userId) return;
       const now = new Date().toISOString();
-      if (!isOnline || !userId) {
-        setLocalDrafts((prev) => saveLocalWhatsAppListDraft({ drafts: prev, draft, now }));
-        return;
-      }
       const nextDrafts = saveLocalWhatsAppListDraft({
         drafts: draftsRef.current,
         draft,
@@ -179,8 +147,6 @@ export function useWhatsAppListTemplates(options: UseWhatsAppListTemplatesOption
       templates: selectVisibleWhatsAppListTemplates(rawTemplates),
       rawTemplates,
       drafts,
-      setTemplates: setLocalTemplates,
-      setDrafts: setLocalDrafts,
       saveTemplate,
       saveDraft,
       getCommunityTemplates,

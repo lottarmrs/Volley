@@ -97,68 +97,54 @@ function makeOnlineBundle(): WhatsAppBundle {
   };
 }
 
-describe('useWhatsAppListTemplates (local mode)', () => {
+describe('useWhatsAppListTemplates (unauthenticated / online-only)', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.clearAllMocks();
   });
 
-  it('hydrates templates and drafts from localStorage with zero arguments', () => {
+  it('ignores localStorage and returns empty arrays when unauthenticated', () => {
     const template = makeTemplate({ communityId: 'comm-1' });
-    const deleted = makeTemplate({
-      id: 'tpl-del',
-      communityId: 'comm-1',
-      deletedAt: '2026-12-05T10:00:00.000Z',
-    });
     const draft = makeDraft({ communityId: 'comm-1' });
-    localStorage.setItem(STORAGE_KEYS.whatsAppListTemplates, JSON.stringify([template, deleted]));
+    localStorage.setItem(STORAGE_KEYS.whatsAppListTemplates, JSON.stringify([template]));
     localStorage.setItem(STORAGE_KEYS.whatsAppListDrafts, JSON.stringify([draft]));
+
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
+    const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const removeItemSpy = vi.spyOn(Storage.prototype, 'removeItem');
 
     const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useWhatsAppListTemplates(), { wrapper });
 
     expect(result.current.online).toBe(false);
     expect(result.current.loading).toBe(false);
-    expect(result.current.templates).toEqual([template]);
-    expect(result.current.rawTemplates).toEqual([template, deleted]);
-    expect(result.current.getCommunityTemplates('comm-1')).toEqual([template]);
-    expect(result.current.getLatestDraft('comm-1')).toEqual(draft);
+    expect(result.current.templates).toEqual([]);
+    expect(result.current.rawTemplates).toEqual([]);
+    expect(result.current.drafts).toEqual([]);
+    expect(result.current.getCommunityTemplates('comm-1')).toEqual([]);
+    expect(result.current.getLatestDraft('comm-1')).toBeUndefined();
+    expect(getItemSpy).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(removeItemSpy).not.toHaveBeenCalled();
   });
 
-  it('saves templates and drafts to localStorage and picks latest draft', async () => {
+  it('ignores template, draft writes and refresh when unauthenticated', async () => {
     const { wrapper } = makeWrapper();
     const { result } = renderHook(() => useWhatsAppListTemplates(), { wrapper });
 
     act(() => {
       result.current.saveTemplate(makeTemplate({ id: 'tpl-new', communityId: 'comm-1' }));
-      result.current.saveDraft(
-        makeDraft({ id: 'd1', communityId: 'comm-1', updatedAt: '2026-12-01T10:00:00.000Z' }),
-      );
-      result.current.saveDraft(
-        makeDraft({ id: 'd2', communityId: 'comm-1', updatedAt: '2026-12-10T10:00:00.000Z' }),
-      );
+      result.current.saveDraft(makeDraft({ id: 'd1', communityId: 'comm-1' }));
     });
-
-    expect(result.current.templates[0]).toMatchObject({ id: 'tpl-new', syncStatus: 'local' });
-    expect(result.current.getLatestDraft('comm-1')?.id).toBe('d2');
-
-    act(() => {
-      result.current.saveTemplate(
-        makeTemplate({ id: 'tpl-new', communityId: 'comm-1', name: 'Editado' }),
-      );
-    });
-
-    expect(result.current.templates[0]).toMatchObject({
-      id: 'tpl-new',
-      name: 'Editado',
-      syncStatus: 'pending',
-    });
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.whatsAppListTemplates)!)).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.whatsAppListDrafts)!)).toHaveLength(2);
 
     await act(async () => {
       await result.current.refresh();
     });
+
+    expect(result.current.templates).toEqual([]);
+    expect(result.current.drafts).toEqual([]);
+    expect(saveWhatsAppTemplateOnline).not.toHaveBeenCalled();
+    expect(saveWhatsAppDraftOnline).not.toHaveBeenCalled();
     expect(fetchMyWhatsApp).not.toHaveBeenCalled();
   });
 });
@@ -170,11 +156,9 @@ describe('useWhatsAppListTemplates (online mode)', () => {
     vi.mocked(fetchMyWhatsApp).mockResolvedValue(makeOnlineBundle());
   });
 
-  it('loads from queryKeys.whatsapp(userId), clears legacy localStorage once, and never writes back', async () => {
-    localStorage.setItem(STORAGE_KEYS.whatsAppListTemplates, JSON.stringify([{ id: 'old-t' }]));
-    localStorage.setItem(STORAGE_KEYS.whatsAppListDrafts, JSON.stringify([{ id: 'old-d' }]));
-
+  it('loads from queryKeys.whatsapp(userId) without touching localStorage', async () => {
     const { client, wrapper } = makeWrapper();
+    const getItemSpy = vi.spyOn(Storage.prototype, 'getItem');
     const setItemSpy = vi.spyOn(Storage.prototype, 'setItem');
     const removeItemSpy = vi.spyOn(Storage.prototype, 'removeItem');
 
@@ -197,15 +181,9 @@ describe('useWhatsAppListTemplates (online mode)', () => {
     expect(client.getQueryState(queryKeys.whatsapp('u1'))?.status).toBe('success');
     expect(result.current.templates[0].communityId).toBe('comm-app-1');
     expect(result.current.getLatestDraft('comm-app-1')?.id).toBe('draft-new');
-    expect(localStorage.getItem(STORAGE_KEYS.whatsAppListTemplates)).toBeNull();
-    expect(localStorage.getItem(STORAGE_KEYS.whatsAppListDrafts)).toBeNull();
-    expect(removeItemSpy).toHaveBeenCalledWith(STORAGE_KEYS.whatsAppListTemplates);
-    expect(removeItemSpy).toHaveBeenCalledWith(STORAGE_KEYS.whatsAppListDrafts);
-    expect(setItemSpy).not.toHaveBeenCalledWith(
-      STORAGE_KEYS.whatsAppListTemplates,
-      expect.anything(),
-    );
-    expect(setItemSpy).not.toHaveBeenCalledWith(STORAGE_KEYS.whatsAppListDrafts, expect.anything());
+    expect(getItemSpy).not.toHaveBeenCalled();
+    expect(setItemSpy).not.toHaveBeenCalled();
+    expect(removeItemSpy).not.toHaveBeenCalled();
   });
 
   it('re-translates cached cloud communityIds synchronously when communities arrive late', async () => {

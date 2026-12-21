@@ -59,7 +59,11 @@ test('a area bloqueada se nomeia, em vez de dar um aviso generico', () => {
 test('uma rota desconhecida cai no texto padrao em vez de quebrar', () => {
   const area = describeAccountOnlyArea('/rota-que-nao-existe');
   assert.match(area.title, /precisa de conta/i);
-  assert.ok(area.reason.length > 0);
+  assert.equal(
+    area.reason,
+    'Todos os grupos, peladas, avaliações e ligas vivem na nuvem. Entre na sua conta para continuar.',
+  );
+  assert.doesNotMatch(area.reason, /modo local/i);
 });
 
 test('prefixo so casa em fronteira de segmento', () => {

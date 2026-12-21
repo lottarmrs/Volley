@@ -266,56 +266,48 @@ test('sidebar global lista as áreas aprovadas e marca a ativa', () => {
   const items = getShellNavigationItems({
     pathname: '/agenda',
     isStaff: false,
-    pendingChanges: 3,
   });
   assert.deepEqual(
-    items.map((item) => ({ id: item.id, to: item.to, active: item.active, badge: item.badge })),
+    items.map((item) => ({ id: item.id, to: item.to, active: item.active })),
     [
-      { id: 'painel', to: '/painel', active: false, badge: undefined },
-      { id: 'agenda', to: '/agenda', active: true, badge: undefined },
-      { id: 'ligas', to: '/ligas', active: false, badge: undefined },
-      { id: 'comunidades', to: '/comunidades', active: false, badge: undefined },
-      { id: 'perfil', to: '/perfil', active: false, badge: 3 },
+      { id: 'painel', to: '/painel', active: false },
+      { id: 'agenda', to: '/agenda', active: true },
+      { id: 'ligas', to: '/ligas', active: false },
+      { id: 'comunidades', to: '/comunidades', active: false },
+      { id: 'perfil', to: '/perfil', active: false },
     ],
   );
 });
 
-test('sidebar do convidado mostra só a pelada de hoje, sem becos de conta', () => {
+test('sidebar do convidado fica vazia sem rotas bloqueadas', () => {
   const items = getShellNavigationItems({
     pathname: '/painel',
     isStaff: false,
-    pendingChanges: 0,
     isGuest: true,
   });
-  assert.deepEqual(
-    items.map((item) => ({ id: item.id, to: item.to, active: item.active })),
-    [{ id: 'painel', to: '/painel', active: true }],
-  );
+  assert.deepEqual(items, []);
 });
 
 test('convidado dentro da comunidade não ganha a sidebar de comunidade', () => {
   const items = getShellNavigationItems({
     pathname: '/comunidades/c1/sessoes/nova',
     isStaff: false,
-    pendingChanges: 0,
     isGuest: true,
   });
-  assert.equal(items.length, 1);
-  assert.equal(items[0].id, 'painel');
+  assert.deepEqual(items, []);
 });
 
-test('o começo rápido mantém a pelada de hoje marcada como ativa', () => {
+test('convidado no começo rápido também não recebe links bloqueados na sidebar', () => {
   const items = getShellNavigationItems({
     pathname: '/comecar',
     isStaff: false,
-    pendingChanges: 0,
     isGuest: true,
   });
-  assert.equal(items[0].active, true);
+  assert.deepEqual(items, []);
 });
 
 test('sidebar global expõe administração só para staff', () => {
-  const items = getShellNavigationItems({ pathname: '/painel', isStaff: true, pendingChanges: 0 });
+  const items = getShellNavigationItems({ pathname: '/painel', isStaff: true });
   assert.equal(items.at(-1)?.id, 'plataforma');
   assert.equal(items.at(-1)?.to, '/plataforma');
 });
@@ -324,7 +316,6 @@ test('sidebar dentro da comunidade troca para as 6 áreas mais a volta', () => {
   const items = getShellNavigationItems({
     pathname: '/comunidades/c1/pessoas/editar-atleta/p7',
     isStaff: true,
-    pendingChanges: 0,
   });
   assert.deepEqual(
     items.map((item) => ({ id: item.id, to: item.to, active: item.active })),
@@ -418,7 +409,6 @@ test('quem nao administra nao ve Gestao na lateral da comunidade', () => {
   const items = getShellNavigationItems({
     pathname: '/comunidades/c1',
     isStaff: false,
-    pendingChanges: 0,
     showManagement: false,
   });
   assert.ok(!items.some((item) => item.id === 'comunidade-gestao'));
@@ -429,7 +419,6 @@ test('a lateral da comunidade lista as seis areas e marca a ativa', () => {
   const items = getShellNavigationItems({
     pathname: '/comunidades/c1/gestao/regras',
     isStaff: false,
-    pendingChanges: 0,
   });
   assert.deepEqual(
     items.map((item) => item.label),
@@ -443,7 +432,6 @@ test('a lateral da comunidade lista as seis areas e marca a ativa', () => {
   const naPresenca = getShellNavigationItems({
     pathname: '/comunidades/c1/sessoes/presenca',
     isStaff: false,
-    pendingChanges: 0,
   });
   assert.deepEqual(
     naPresenca.filter((item) => item.active).map((item) => item.id),
@@ -455,7 +443,6 @@ test('a plataforma substitui a administracao no menu e no titulo', () => {
   const items = getShellNavigationItems({
     pathname: '/plataforma',
     isStaff: true,
-    pendingChanges: 0,
   });
   const plataforma = items.find((item) => item.id === 'plataforma');
   assert.equal(plataforma?.label, 'Plataforma');
@@ -485,14 +472,12 @@ test('a Avaliacao so aparece na lateral para quem o servidor deixa avaliar', () 
   const sem = getShellNavigationItems({
     pathname: '/comunidades/c1',
     isStaff: false,
-    pendingChanges: 0,
   });
   assert.ok(!sem.some((item) => item.id === 'comunidade-avaliacao'));
 
   const com = getShellNavigationItems({
     pathname: '/comunidades/c1/avaliacao/p1',
     isStaff: false,
-    pendingChanges: 0,
     showEvaluation: true,
   });
   const labels = com.map((item) => item.label);

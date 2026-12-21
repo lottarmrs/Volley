@@ -53,7 +53,6 @@ import {
 } from '../storage/localStorageRepository';
 import { isGuestAccess } from '../application/guestAccess';
 import { generateUUID } from '../logic/uuid';
-import { applyCommunityDeletion } from '../application/localCommunityUseCases';
 import {
   buildFinishedSessionResult,
   buildSessionFromCommunity,
@@ -201,7 +200,6 @@ export function AppShell() {
       setCloudRefreshing(false);
     }
   }, [queryClient]);
-  const pendingChanges = 0;
 
   const peladaRapidaNoBanco = async (
     community: Community,
@@ -577,21 +575,9 @@ export function AppShell() {
   };
 
   const deleteCommunityAggregate = (communityId: string) => {
-    const next = applyCommunityDeletion({
-      communityId,
-      communities: comm.rawCommunities,
-      players: play.rawPlayers,
-      presenceRecords: communityPresence.presenceRecords,
-      templates: whatsAppLists.rawTemplates,
-      drafts: whatsAppLists.drafts,
-      now: new Date().toISOString(),
-    });
     void comm.deleteCommunity(communityId);
     play.forgetCommunity(communityId);
     communityRules.removeRules(communityId);
-    communityPresence.setPresenceRecords(next.presenceRecords);
-    whatsAppLists.setTemplates(next.templates);
-    whatsAppLists.setDrafts(next.drafts);
     deleteChampionshipsForCommunity(communityId);
   };
 
@@ -724,7 +710,6 @@ export function AppShell() {
   const navItems = getShellNavigationItems({
     pathname: location.pathname,
     isStaff: auth.isStaff,
-    pendingChanges,
     isGuest,
     showManagement:
       currentCommunityPermissions.membersResolved && currentCommunityPermissions.canSeeManagement,
@@ -765,7 +750,6 @@ export function AppShell() {
     wizard,
     currentDeviceId,
     sessionDraft,
-    pendingChanges,
     activeSessionCommunityId: activeCommunityId,
     handleFinishSession,
     createSessionFromCommunity,
@@ -869,7 +853,7 @@ export function AppShell() {
             {isGuest ? (
               <div className="flex min-w-0 items-center gap-3">
                 <span className="hidden text-xs font-bold uppercase tracking-wide text-base-content/60 sm:inline">
-                  Modo local
+                  Visitante
                 </span>
                 <Link
                   to="/entrar"
@@ -1008,14 +992,6 @@ export function AppShell() {
                     >
                       {navigationIconByKey[item.icon]}
                       <span className="flex-1 text-left">{item.label}</span>
-                      {!!item.badge && item.badge > 0 && (
-                        <span
-                          className="badge badge-sm badge-warning font-black"
-                          title={`${item.badge} alteração(ões) pendente(s) de sincronização`}
-                        >
-                          {item.badge}
-                        </span>
-                      )}
                     </Link>
                   </li>
                 ))}

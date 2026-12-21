@@ -154,11 +154,14 @@ describe('AppShell', () => {
     expect(screen.getByText('Conteudo do Painel')).toBeDefined();
   });
 
-  it('displays login button for guest/anonymous sessions', () => {
+  it('displays login button and Visitante label for guest/anonymous sessions', () => {
     renderAppShell('/painel');
     const loginButton = screen.getByRole('link', { name: /entrar/i });
     expect(loginButton).toBeDefined();
     expect(loginButton.getAttribute('href')).toBe('/entrar');
+    expect(screen.getByText('Visitante')).toBeDefined();
+    expect(screen.queryByText(/modo local/i)).toBeNull();
+    expect(screen.queryByRole('link', { name: /pelada de hoje/i })).toBeNull();
   });
 });
 

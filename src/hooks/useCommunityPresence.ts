@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   addLocalPresenceGuest,
@@ -13,7 +13,6 @@ import { assemblePresenceRecords, fetchMyPresence } from '../application/presenc
 import { savePresenceOnline } from '../application/presenceWrites';
 import { queryKeys } from '../application/queryKeys';
 import { formatLocalDateInput } from '../logic/date';
-import { STORAGE_KEYS, loadFromStorage, saveToStorage } from '../storage/localStorageRepository';
 import type { Community, CommunityPresence, CommunityPresenceStatus, Player } from '../types';
 
 export interface UseCommunityPresenceOptions {
@@ -67,34 +66,17 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
     hadSuccessInWaveRef.current = false;
   }, [userId]);
 
-  const [localRecords, setLocalRecords] = useState<CommunityPresence[]>(() =>
-    loadFromStorage<CommunityPresence[]>(STORAGE_KEYS.communityPresence, []),
-  );
-
-  useEffect(() => {
-    if (!isOnline) saveToStorage(STORAGE_KEYS.communityPresence, localRecords);
-  }, [isOnline, localRecords]);
-
   const query = useQuery({
     queryKey: queryKeys.presenca(userId ?? ''),
     queryFn: () => fetchMyPresence(communitiesRef.current),
     enabled: isOnline,
   });
 
-  const clearedForUserRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isOnline || !userId || !query.isSuccess) return;
-    if (clearedForUserRef.current === userId) return;
-    clearedForUserRef.current = userId;
-    localStorage.removeItem(STORAGE_KEYS.communityPresence);
-  }, [isOnline, query.isSuccess, userId]);
-
-  const remoteRecords = useMemo(() => {
+  const presenceRecords = useMemo(() => {
     if (!isOnline || !query.data) return EMPTY_PRESENCE;
     return assemblePresenceRecords({ records: query.data, communities });
   }, [communities, isOnline, query.data]);
 
-  const presenceRecords = isOnline ? remoteRecords : localRecords;
   const presenceRecordsRef = useRef(presenceRecords);
   useEffect(() => {
     presenceRecordsRef.current = presenceRecords;
@@ -111,12 +93,9 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
       communityId: string,
       compute: (records: CommunityPresence[], date: string, now: string) => CommunityPresence[],
     ) => {
+      if (!isOnline || !userId) return;
       const date = today();
       const now = new Date().toISOString();
-      if (!isOnline || !userId) {
-        setLocalRecords((prev) => compute(prev, date, now));
-        return;
-      }
       const current = presenceRecordsRef.current;
       const existing = selectLocalPresence(current, communityId, date);
       const nextRecords = compute(current, date, now);
@@ -237,7 +216,6 @@ export function useCommunityPresence(options: UseCommunityPresenceOptions = {}) 
       loading: isOnline && query.isLoading,
       refresh,
       presenceRecords,
-      setPresenceRecords: setLocalRecords,
       getPresence,
       setPresenceStatus,
       clearPresence,

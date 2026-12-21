@@ -271,7 +271,6 @@ export interface ShellNavItem {
     | 'admin';
   to: string;
   active: boolean;
-  badge?: number;
 }
 
 export function getReturnRouteForPath(pathname: string): string | null {
@@ -310,7 +309,6 @@ export function getReturnRouteForPath(pathname: string): string | null {
 export function getShellNavigationItems(input: {
   pathname: string;
   isStaff: boolean;
-  pendingChanges: number;
   isGuest?: boolean;
   showManagement?: boolean;
   showEvaluation?: boolean;
@@ -318,18 +316,8 @@ export function getShellNavigationItems(input: {
   const communityId = extractCommunityId(input.pathname);
   const path = input.pathname.split('?')[0];
 
-  // No modo local o convidado so alcanca a pelada de hoje. Listar as areas de
-  // conta aqui seria oferecer becos: todas param no muro de cadastro.
   if (input.isGuest) {
-    return [
-      {
-        id: 'painel',
-        label: 'Pelada de hoje',
-        icon: 'dashboard',
-        to: paths.painel,
-        active: path === paths.painel || path === paths.comecar,
-      },
-    ];
+    return [];
   }
 
   if (communityId) {
@@ -434,7 +422,6 @@ export function getShellNavigationItems(input: {
       icon: 'cloud',
       to: paths.perfil,
       active: path.startsWith(paths.perfil),
-      badge: input.pendingChanges > 0 ? input.pendingChanges : undefined,
     },
   ];
 

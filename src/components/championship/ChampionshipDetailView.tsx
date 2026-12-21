@@ -36,27 +36,27 @@ function formatAverage(value: number): string {
 
 function formatSlotTime(scheduledDate?: string): string {
   if (!scheduledDate) return '';
-  const match = scheduledDate.match(/T(\d{2}):(\d{2})/);
-  if (match) return `${match[1]}h${match[2]}`;
   const parsed = new Date(scheduledDate);
-  if (Number.isNaN(parsed.getTime())) return '';
-  const hh = String(parsed.getHours()).padStart(2, '0');
-  const mm = String(parsed.getMinutes()).padStart(2, '0');
-  return `${hh}h${mm}`;
+  if (!Number.isNaN(parsed.getTime())) {
+    const hh = String(parsed.getHours()).padStart(2, '0');
+    const mm = String(parsed.getMinutes()).padStart(2, '0');
+    return `${hh}h${mm}`;
+  }
+  const match = scheduledDate.match(/T(\d{2}):(\d{2})/);
+  return match ? `${match[1]}h${match[2]}` : '';
 }
 
 function toDateTimeLocalValue(scheduledDate: string): string {
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(scheduledDate)) {
-    return scheduledDate.slice(0, 16);
-  }
   const parsed = new Date(scheduledDate);
-  if (Number.isNaN(parsed.getTime())) return '';
-  const year = parsed.getFullYear();
-  const month = String(parsed.getMonth() + 1).padStart(2, '0');
-  const day = String(parsed.getDate()).padStart(2, '0');
-  const hours = String(parsed.getHours()).padStart(2, '0');
-  const minutes = String(parsed.getMinutes()).padStart(2, '0');
-  return `${year}-${month}-${day}T${hours}:${minutes}`;
+  if (!Number.isNaN(parsed.getTime())) {
+    const year = parsed.getFullYear();
+    const month = String(parsed.getMonth() + 1).padStart(2, '0');
+    const day = String(parsed.getDate()).padStart(2, '0');
+    const hours = String(parsed.getHours()).padStart(2, '0');
+    const minutes = String(parsed.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+  }
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(scheduledDate) ? scheduledDate.slice(0, 16) : '';
 }
 
 export function ChampionshipDetailView({ championshipId }: { championshipId?: string }) {

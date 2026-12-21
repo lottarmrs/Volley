@@ -9,6 +9,12 @@ import type {
 type DbRecord = Record<string, any>;
 export type ChampionshipCloudClient = Pick<typeof supabase, 'from' | 'rpc'>;
 
+function toTimestamptz(value: string): string {
+  if (/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value)) return value;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
+
 export function mapChampionshipToDb(local: Championship, ownerId: string): DbRecord {
   return {
     id: local.cloudId || undefined,
@@ -104,7 +110,7 @@ export function mapChampionshipRoundToDb(
     label: local.label ?? null,
     team_a_id: teamACloudId,
     team_b_id: teamBCloudId,
-    scheduled_date: local.scheduledDate,
+    scheduled_date: toTimestamptz(local.scheduledDate),
     skipped: !!local.skipped,
     session_id: local.sessionId || null,
     local_id: local.id,
@@ -312,7 +318,7 @@ export function createChampionshipCloudService(client: ChampionshipCloudClient =
     async rescheduleRound(roundCloudId: string, scheduledDate: string): Promise<ChampionshipRound> {
       const { data, error } = await client.rpc('reschedule_championship_round', {
         p_round_id: roundCloudId,
-        p_scheduled_date: scheduledDate,
+        p_scheduled_date: toTimestamptz(scheduledDate),
       });
       if (error) throw error;
       return mapDbToChampionshipRound(data);
@@ -351,7 +357,7 @@ export function createChampionshipCloudService(client: ChampionshipCloudClient =
         p_kind: input.kind,
         p_requested_by_team_id: input.requestedByTeamCloudId,
         p_round_id: input.roundCloudId ?? null,
-        p_proposed_date: input.proposedDate ?? null,
+        p_proposed_date: input.proposedDate ? toTimestamptz(input.proposedDate) : null,
         p_proposed_team_name: input.proposedTeamName ?? null,
       });
       if (error) throw error;

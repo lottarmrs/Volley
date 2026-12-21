@@ -144,7 +144,7 @@ test('mapChampionshipRoundToDb maps round, team foreign keys, and scheduling fie
   assert.equal(db.round, 1);
   assert.equal(db.team_a_id, 'cloud-team-a');
   assert.equal(db.team_b_id, 'cloud-team-b');
-  assert.equal(db.scheduled_date, '2026-08-04T20:00');
+  assert.equal(db.scheduled_date, new Date(championshipRound.scheduledDate).toISOString());
   assert.equal(db.skipped, false);
   assert.equal(db.session_id, null);
   assert.equal(db.local_id, 'local-round-1');
@@ -190,7 +190,7 @@ test('mapDbToChampionshipRound round-trips a championship round', () => {
   assert.equal(mapped.round, 1);
   assert.equal(mapped.teamAId, 'cloud-team-a');
   assert.equal(mapped.teamBId, 'cloud-team-b');
-  assert.equal(mapped.scheduledDate, championshipRound.scheduledDate);
+  assert.equal(mapped.scheduledDate, new Date(championshipRound.scheduledDate).toISOString());
   assert.equal(mapped.skipped, false);
   assert.equal(mapped.sessionId, undefined);
   assert.equal(mapped.cloudId, 'cloud-round-1');
@@ -867,4 +867,92 @@ test('upsertRound accepts null team IDs and setPlayoffTeams calls RPC and maps r
     () => upsertService.setPlayoffTeams('cloud-champ-1', assignments),
     /playoff rpc error/,
   );
+});
+
+test('toTimestamptz converts naive local datetimes to ISO UTC and keeps explicit offsets intact', async () => {
+  const naive = '2026-09-22T20:00';
+  const expectedIso = new Date(naive).toISOString();
+  const withZ = '2026-09-22T23:00:00Z';
+  const withColonOffset = '2026-09-22T23:00:00+00:00';
+  const withCompactOffset = '2026-09-22T20:00:00-0300';
+  const invalid = 'data-invalida';
+
+  assert.equal(
+    mapChampionshipRoundToDb({ ...championshipRound, scheduledDate: naive }, 'c1', 'a', 'b')
+      .scheduled_date,
+    expectedIso,
+  );
+  assert.equal(
+    mapChampionshipRoundToDb({ ...championshipRound, scheduledDate: withZ }, 'c1', 'a', 'b')
+      .scheduled_date,
+    withZ,
+  );
+  assert.equal(
+    mapChampionshipRoundToDb(
+      { ...championshipRound, scheduledDate: withColonOffset },
+      'c1',
+      'a',
+      'b',
+    ).scheduled_date,
+    withColonOffset,
+  );
+  assert.equal(
+    mapChampionshipRoundToDb(
+      { ...championshipRound, scheduledDate: withCompactOffset },
+      'c1',
+      'a',
+      'b',
+    ).scheduled_date,
+    withCompactOffset,
+  );
+  assert.equal(
+    mapChampionshipRoundToDb({ ...championshipRound, scheduledDate: invalid }, 'c1', 'a', 'b')
+      .scheduled_date,
+    invalid,
+  );
+
+  const { client, rpcCalls } = createFakeClient({
+    rpcData: {
+      reschedule_championship_round: {
+        ...mapChampionshipRoundToDb(championshipRound, 'c1', 'a', 'b'),
+        id: 'cloud-r1',
+        scheduled_date: expectedIso,
+      },
+      create_championship_request: {
+        id: 'req-tz',
+        championship_id: 'c1',
+        kind: 'reschedule_round',
+        status: 'pending',
+        requested_by_player_id: 'p1',
+        requested_by_team_id: 't1',
+        round_id: 'r1',
+        proposed_date: expectedIso,
+        created_at: '2026-08-20T10:00:00.000Z',
+        updated_at: '2026-08-20T10:00:00.000Z',
+      },
+    },
+  });
+  const service = createChampionshipCloudService(client as never);
+
+  await service.rescheduleRound('r1', naive);
+  await service.rescheduleRound('r1', withColonOffset);
+  await service.createRequest({
+    championshipCloudId: 'c1',
+    kind: 'reschedule_round',
+    requestedByTeamCloudId: 't1',
+    roundCloudId: 'r1',
+    proposedDate: naive,
+  });
+  await service.createRequest({
+    championshipCloudId: 'c1',
+    kind: 'reschedule_round',
+    requestedByTeamCloudId: 't1',
+    roundCloudId: 'r1',
+    proposedDate: withZ,
+  });
+
+  assert.equal(rpcCalls[0].params.p_scheduled_date, expectedIso);
+  assert.equal(rpcCalls[1].params.p_scheduled_date, withColonOffset);
+  assert.equal(rpcCalls[2].params.p_proposed_date, expectedIso);
+  assert.equal(rpcCalls[3].params.p_proposed_date, withZ);
 });

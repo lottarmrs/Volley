@@ -771,5 +771,60 @@ describe('ChampionshipDetailView', () => {
         '2026-09-22T21:05',
       );
     });
+
+    it('exibe horários e preenche atalho da janela reserva no fuso local para timestamptz UTC', async () => {
+      const tsUtcOffset = '2026-09-22T23:05:00+00:00';
+      const tsUtcZ = '2026-09-23T00:15:00Z';
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const dReserve = new Date(tsUtcOffset);
+      const dGroup = new Date(tsUtcZ);
+      const expectedReserveSlot = `${pad(dReserve.getHours())}h${pad(dReserve.getMinutes())}`;
+      const expectedGroupSlot = `${pad(dGroup.getHours())}h${pad(dGroup.getMinutes())}`;
+      const expectedLocalInput = `${dReserve.getFullYear()}-${pad(dReserve.getMonth() + 1)}-${pad(dReserve.getDate())}T${pad(dReserve.getHours())}:${pad(dReserve.getMinutes())}`;
+
+      fixture.championshipPatch = {
+        regulation: regulation9Weeks,
+        classificationPoints: points9Weeks,
+      };
+      fixture.roundsOverride = [
+        {
+          id: 'r-utc-1',
+          championshipId: 'champ-1',
+          round: 8,
+          slotIndex: 1,
+          stage: 'group',
+          teamAId: 't1',
+          teamBId: 't2',
+          scheduledDate: tsUtcZ,
+          skipped: false,
+        },
+        {
+          id: 'r-utc-res',
+          championshipId: 'champ-1',
+          round: 8,
+          slotIndex: 2,
+          stage: 'reserve',
+          teamAId: null,
+          teamBId: null,
+          label: 'Janela reserva / Jogo das Estrelas',
+          scheduledDate: tsUtcOffset,
+          skipped: false,
+        },
+      ];
+
+      const user = userEvent.setup({ delay: null });
+      renderDetail();
+
+      await user.click(screen.getByRole('button', { name: /calendário de rodadas/i }));
+      expect(screen.getByText(expectedGroupSlot)).toBeTruthy();
+      expect(screen.getByText(expectedReserveSlot)).toBeTruthy();
+
+      await user.click(screen.getByRole('button', { name: /governança/i }));
+      await user.click(screen.getByRole('button', { name: /usar janela reserva da semana 8/i }));
+
+      const inputValue = (screen.getByLabelText(/nova data/i) as HTMLInputElement).value;
+      expect(inputValue).toBe(expectedLocalInput);
+      expect(new Date(inputValue).toISOString()).toBe(dReserve.toISOString());
+    });
   });
 });

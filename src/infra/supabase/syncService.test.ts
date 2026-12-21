@@ -21,7 +21,6 @@ import { communityCloudService } from './communityCloudService';
 import { communityPlayerCloudService } from './communityPlayerCloudService';
 import { communityRulesCloudService } from './communityRulesCloudService';
 import { whatsappTemplateCloudService } from './whatsappTemplateCloudService';
-import { championshipCloudService } from './championshipCloudService';
 import { sessionCohortCloudService } from './sessionCohortCloudService';
 import { supabase as communityEvaluationCloudService } from './communityEvaluationCloudService';
 import { aggregatePlayerEvaluations } from '../../logic/playerEvaluations';
@@ -30,9 +29,6 @@ import {
   CloudSyncStatus,
   Community,
   CommunityPresence,
-  Championship,
-  ChampionshipRound,
-  ChampionshipTeam,
   Game,
   Player,
   PlayerEvaluation,
@@ -72,506 +68,9 @@ function emptyPayload(overrides: Partial<LocalSyncPayload> = {}): LocalSyncPaylo
     sessionReports: [],
     presenceRecords: [],
     drafts: [],
-    championships: [],
-    championshipTeams: [],
-    championshipRounds: [],
     ...overrides,
   };
 }
-
-test('uploadLocalDataToCloud resolves championship references before upload', async () => {
-  const originalUpsertChampionship = championshipCloudService.upsertChampionship;
-  const originalUpsertTeam = championshipCloudService.upsertTeam;
-  const originalUpsertRound = championshipCloudService.upsertRound;
-  const originalUpsertSession = operationalCloudService.upsertSession;
-  const calls: Record<string, unknown> = {};
-
-  const championship: Championship = {
-    id: 'champ-local',
-    communityId: 'community-local',
-    name: 'Liga de Verao',
-    format: 'round_robin',
-    classificationPoints: { win: 3, loss: 0 },
-    recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-01' },
-    createdAt: '2026-07-26T00:00:00.000Z',
-    updatedAt: '2026-07-26T00:00:00.000Z',
-    syncStatus: 'pending',
-  };
-  const championshipTeam: ChampionshipTeam = {
-    id: 'champ-team-local-a',
-    championshipId: 'champ-local',
-    name: 'Time A',
-    playerIds: ['player-local'],
-    syncStatus: 'pending',
-  };
-  const otherTeam: ChampionshipTeam = {
-    ...championshipTeam,
-    id: 'champ-team-local-b',
-    name: 'Time B',
-    playerIds: [],
-  };
-  const round: ChampionshipRound = {
-    id: 'round-local',
-    championshipId: 'champ-local',
-    round: 1,
-    teamAId: championshipTeam.id,
-    teamBId: otherTeam.id,
-    scheduledDate: '2026-08-04T20:00',
-    skipped: false,
-    sessionId: 'session-local',
-    syncStatus: 'pending',
-  };
-
-  try {
-    championshipCloudService.upsertChampionship = async (item) => {
-      calls.championship = item;
-      return { ...item, cloudId: 'champ-cloud' };
-    };
-    championshipCloudService.upsertTeam = async (item, championshipCloudId) => {
-      calls[`team:${item.id}`] = { item, championshipCloudId };
-      return { ...item, cloudId: `${item.id}-cloud` };
-    };
-    championshipCloudService.upsertRound = async (
-      item,
-      championshipCloudId,
-      teamACloudId,
-      teamBCloudId,
-    ) => {
-      calls.round = { item, championshipCloudId, teamACloudId, teamBCloudId };
-      return { ...item, cloudId: 'round-cloud' };
-    };
-    operationalCloudService.upsertSession = async (item) => ({ ...item, cloudId: 'session-cloud' });
-
-    const result = await syncService.uploadLocalDataToCloud(
-      emptyPayload({
-        communities: [makeSharedCommunity({ id: 'community-local', cloudId: 'community-cloud' })],
-        players: [makeSyncPlayer({ id: 'player-local', cloudId: 'player-cloud' })],
-        sessions: [makeSession({ cloudId: 'session-cloud', syncStatus: 'synced' })],
-        championships: [championship],
-        championshipTeams: [championshipTeam, otherTeam],
-        championshipRounds: [round],
-      }),
-      'owner-1',
-    );
-
-    assert.equal((calls.championship as Championship).communityId, 'community-cloud');
-    assert.deepEqual(
-      (calls['team:champ-team-local-a'] as { item: ChampionshipTeam }).item.playerIds,
-      ['player-cloud'],
-    );
-    assert.equal(
-      (calls['team:champ-team-local-a'] as { championshipCloudId: string }).championshipCloudId,
-      'champ-cloud',
-    );
-    assert.deepEqual(calls.round, {
-      item: { ...round, sessionId: 'session-cloud' },
-      championshipCloudId: 'champ-cloud',
-      teamACloudId: 'champ-team-local-a-cloud',
-      teamBCloudId: 'champ-team-local-b-cloud',
-    });
-    assert.equal(result.championships[0].cloudId, 'champ-cloud');
-    assert.equal(result.championshipTeams[0].cloudId, 'champ-team-local-a-cloud');
-    assert.equal(result.championshipRounds[0].cloudId, 'round-cloud');
-  } finally {
-    championshipCloudService.upsertChampionship = originalUpsertChampionship;
-    championshipCloudService.upsertTeam = originalUpsertTeam;
-    championshipCloudService.upsertRound = originalUpsertRound;
-    operationalCloudService.upsertSession = originalUpsertSession;
-  }
-});
-
-test('uploadLocalDataToCloud excludes a championship round whose session has not synced yet', async () => {
-  // Critical-bug-shaped case: championship_rounds.session_id is a nullable FK to
-  // sessions.id (the CLOUD id). If the referenced session hasn't been uploaded yet
-  // (no cloud row exists), the round must NOT be uploaded with the session's LOCAL
-  // id disguised as a cloud id — it must be excluded from this sync pass and
-  // retried once the session actually syncs.
-  const originalUpsertChampionship = championshipCloudService.upsertChampionship;
-  const originalUpsertTeam = championshipCloudService.upsertTeam;
-  const originalUpsertRound = championshipCloudService.upsertRound;
-  const originalUpsertSession = operationalCloudService.upsertSession;
-  let roundUploadCalled = false;
-
-  const championship: Championship = {
-    id: 'champ-local',
-    communityId: 'community-local',
-    name: 'Liga de Verao',
-    format: 'round_robin',
-    classificationPoints: { win: 3, loss: 0 },
-    recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-01' },
-    createdAt: '2026-07-26T00:00:00.000Z',
-    updatedAt: '2026-07-26T00:00:00.000Z',
-    syncStatus: 'pending',
-  };
-  const championshipTeam: ChampionshipTeam = {
-    id: 'champ-team-local-a',
-    championshipId: 'champ-local',
-    name: 'Time A',
-    playerIds: [],
-    syncStatus: 'pending',
-  };
-  const otherTeam: ChampionshipTeam = {
-    ...championshipTeam,
-    id: 'champ-team-local-b',
-    name: 'Time B',
-  };
-  const round: ChampionshipRound = {
-    id: 'round-local',
-    championshipId: 'champ-local',
-    round: 1,
-    teamAId: championshipTeam.id,
-    teamBId: otherTeam.id,
-    scheduledDate: '2026-08-04T20:00',
-    skipped: false,
-    sessionId: 'session-not-yet-synced',
-    syncStatus: 'pending',
-  };
-
-  try {
-    championshipCloudService.upsertChampionship = async (item) => ({
-      ...item,
-      cloudId: 'champ-cloud',
-    });
-    championshipCloudService.upsertTeam = async (item) => ({
-      ...item,
-      cloudId: `${item.id}-cloud`,
-    });
-    championshipCloudService.upsertRound = async (item) => {
-      roundUploadCalled = true;
-      return { ...item, cloudId: 'round-cloud' };
-    };
-    // The referenced session fails to upload (e.g. offline, RLS, transient error) —
-    // it never gets a cloudId this pass.
-    operationalCloudService.upsertSession = async () => {
-      throw new Error('network error');
-    };
-
-    const result = await syncService.uploadLocalDataToCloud(
-      emptyPayload({
-        communities: [makeSharedCommunity({ id: 'community-local', cloudId: 'community-cloud' })],
-        sessions: [makeSession({ id: 'session-not-yet-synced' })],
-        championships: [championship],
-        championshipTeams: [championshipTeam, otherTeam],
-        championshipRounds: [round],
-      }),
-      'owner-1',
-    );
-
-    assert.equal(
-      roundUploadCalled,
-      false,
-      'round must not be uploaded while its session is unsynced',
-    );
-    assert.equal(result.championshipRounds[0].sessionId, 'session-not-yet-synced');
-    assert.equal(result.championshipRounds[0].cloudId, undefined);
-    assert.equal(result.championshipRounds[0].syncStatus, 'pending');
-  } finally {
-    championshipCloudService.upsertChampionship = originalUpsertChampionship;
-    championshipCloudService.upsertTeam = originalUpsertTeam;
-    championshipCloudService.upsertRound = originalUpsertRound;
-    operationalCloudService.upsertSession = originalUpsertSession;
-  }
-});
-
-function makeDeletedChampionshipAggregate() {
-  const deletedAt = '2026-09-10T16:57:14.846Z';
-  const championship: Championship = {
-    id: 'champ-local',
-    communityId: 'community-local',
-    name: 'Liga teste',
-    format: 'round_robin',
-    classificationPoints: { win: 3, loss: 0 },
-    recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-01' },
-    cloudId: 'champ-cloud',
-    deletedAt,
-    createdAt: '2026-08-17T14:00:32.199Z',
-    updatedAt: deletedAt,
-    syncStatus: 'pending',
-  };
-  const teamA: ChampionshipTeam = {
-    id: 'champ-team-local-a',
-    championshipId: 'champ-local',
-    name: 'Time A',
-    playerIds: [],
-    cloudId: 'champ-team-cloud-a',
-    deletedAt,
-    syncStatus: 'pending',
-  };
-  const teamB: ChampionshipTeam = {
-    ...teamA,
-    id: 'champ-team-local-b',
-    name: 'Time B',
-    cloudId: 'champ-team-cloud-b',
-  };
-  const round: ChampionshipRound = {
-    id: 'round-local',
-    championshipId: 'champ-local',
-    round: 2,
-    teamAId: teamA.id,
-    teamBId: teamB.id,
-    scheduledDate: '2026-08-04T20:00',
-    skipped: false,
-    cloudId: 'round-cloud',
-    deletedAt,
-    syncStatus: 'pending',
-  };
-  return emptyPayload({
-    communities: [makeSharedCommunity({ id: 'community-local', cloudId: 'community-cloud' })],
-    championships: [championship],
-    championshipTeams: [teamA, teamB],
-    championshipRounds: [round],
-  });
-}
-
-test('uploadLocalDataToCloud does not write child tombstones of a championship whose tombstone was uploaded', async () => {
-  const originalUpsertChampionship = championshipCloudService.upsertChampionship;
-  const originalUpsertTeam = championshipCloudService.upsertTeam;
-  const originalUpsertRound = championshipCloudService.upsertRound;
-  const rlsError = {
-    code: '42501',
-    message:
-      'new row violates row-level security policy (USING expression) for table "championship_rounds"',
-  };
-  const writes: string[] = [];
-  const issues: string[] = [];
-
-  try {
-    championshipCloudService.upsertChampionship = async (item) => ({ ...item });
-    championshipCloudService.upsertTeam = async (item) => {
-      writes.push(`team:${item.id}`);
-      throw rlsError;
-    };
-    championshipCloudService.upsertRound = async (item) => {
-      writes.push(`round:${item.id}`);
-      throw rlsError;
-    };
-
-    await syncService.uploadLocalDataToCloud(makeDeletedChampionshipAggregate(), 'owner-1', {
-      onIssue: (context) => issues.push(context),
-    });
-
-    assert.deepEqual(writes, []);
-    assert.deepEqual(issues, []);
-  } finally {
-    championshipCloudService.upsertChampionship = originalUpsertChampionship;
-    championshipCloudService.upsertTeam = originalUpsertTeam;
-    championshipCloudService.upsertRound = originalUpsertRound;
-  }
-});
-
-test('uploadLocalDataToCloud still uploads child tombstones when the championship tombstone failed', async () => {
-  const originalUpsertChampionship = championshipCloudService.upsertChampionship;
-  const originalUpsertTeam = championshipCloudService.upsertTeam;
-  const originalUpsertRound = championshipCloudService.upsertRound;
-  const writes: string[] = [];
-
-  try {
-    championshipCloudService.upsertChampionship = async () => {
-      throw new Error('network error');
-    };
-    championshipCloudService.upsertTeam = async (item) => {
-      writes.push(`team:${item.id}`);
-      return { ...item };
-    };
-    championshipCloudService.upsertRound = async (item) => {
-      writes.push(`round:${item.id}`);
-      return { ...item };
-    };
-
-    await syncService.uploadLocalDataToCloud(makeDeletedChampionshipAggregate(), 'owner-1');
-
-    assert.deepEqual(writes, [
-      'team:champ-team-local-a',
-      'team:champ-team-local-b',
-      'round:round-local',
-    ]);
-  } finally {
-    championshipCloudService.upsertChampionship = originalUpsertChampionship;
-    championshipCloudService.upsertTeam = originalUpsertTeam;
-    championshipCloudService.upsertRound = originalUpsertRound;
-  }
-});
-
-test('uploadLocalDataToCloud defers a session team while its championship team is unresolved', async () => {
-  const originalUpsertChampionship = championshipCloudService.upsertChampionship;
-  const originalUpsertChampionshipTeam = championshipCloudService.upsertTeam;
-  const originalUpsertSession = operationalCloudService.upsertSession;
-  const originalBulkUpsertTeams = operationalCloudService.bulkUpsertTeams;
-  let sessionTeamUploadCalled = false;
-
-  const championship: Championship = {
-    id: 'champ-local',
-    communityId: 'community-local',
-    name: 'Liga',
-    format: 'round_robin',
-    classificationPoints: { win: 3, loss: 0 },
-    recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-01' },
-    createdAt: '2026-07-26T00:00:00.000Z',
-    updatedAt: '2026-07-26T00:00:00.000Z',
-    syncStatus: 'pending',
-  };
-  const championshipTeam: ChampionshipTeam = {
-    id: 'champ-team-local',
-    championshipId: championship.id,
-    name: 'Time A',
-    playerIds: [],
-    syncStatus: 'pending',
-  };
-  const sessionTeam = makeTeam({
-    id: 'session-team-local',
-    championshipTeamId: championshipTeam.id,
-  });
-
-  try {
-    championshipCloudService.upsertChampionship = async (item) => ({
-      ...item,
-      cloudId: 'champ-cloud',
-    });
-    championshipCloudService.upsertTeam = async () => {
-      throw new Error('championship roster dependency not ready');
-    };
-    operationalCloudService.upsertSession = async (item) => ({
-      ...item,
-      cloudId: 'session-cloud',
-    });
-    operationalCloudService.bulkUpsertTeams = async (items) => {
-      sessionTeamUploadCalled = true;
-      return items.map((item) => ({ ...item, cloudId: `${item.id}-cloud` }));
-    };
-
-    const result = await syncService.uploadLocalDataToCloud(
-      emptyPayload({
-        communities: [makeSharedCommunity()],
-        sessions: [makeSession()],
-        teams: [sessionTeam],
-        championships: [championship],
-        championshipTeams: [championshipTeam],
-      }),
-      'owner-1',
-    );
-
-    assert.equal(sessionTeamUploadCalled, false);
-    assert.equal(result.teams[0].id, sessionTeam.id);
-    assert.equal(result.teams[0].cloudId, undefined);
-    assert.equal(result.teams[0].syncStatus, 'pending');
-    assert.equal(result.teams[0].championshipTeamId, championshipTeam.id);
-  } finally {
-    championshipCloudService.upsertChampionship = originalUpsertChampionship;
-    championshipCloudService.upsertTeam = originalUpsertChampionshipTeam;
-    operationalCloudService.upsertSession = originalUpsertSession;
-    operationalCloudService.bulkUpsertTeams = originalBulkUpsertTeams;
-  }
-});
-
-test('downloadCloudDataToLocal restores championship references to local ids', async () => {
-  const originalCommunities = communityCloudService.fetchAll;
-  const originalPlayers = playerCloudService.fetchAll;
-  const originalRules = communityRulesCloudService.fetchAll;
-  const originalTemplates = whatsappTemplateCloudService.fetchAll;
-  const originalRelations = communityPlayerCloudService.fetchAll;
-  const originalEvaluations = playerEvaluationCloudService.fetchAll;
-  const originalOperational = operationalCloudService.fetchAll;
-  const originalChampionships = championshipCloudService.fetchAll;
-  const originalTeams = championshipCloudService.fetchTeams;
-  const originalRounds = championshipCloudService.fetchRounds;
-
-  try {
-    communityCloudService.fetchAll = async () => [
-      makeSharedCommunity({ id: 'community-local', cloudId: 'community-cloud' }),
-    ];
-    playerCloudService.fetchAll = async () => [
-      makeSyncPlayer({ id: 'player-local', cloudId: 'player-cloud' }),
-    ];
-    communityRulesCloudService.fetchAll = async () => [];
-    whatsappTemplateCloudService.fetchAll = async () => [];
-    communityPlayerCloudService.fetchAll = async () => [];
-    playerEvaluationCloudService.fetchAll = async () => [];
-    operationalCloudService.fetchAll = async () => ({
-      sessions: [makeSession({ id: 'session-local', cloudId: 'session-cloud' })],
-      teams: [
-        makeTeam({
-          id: 'session-team-local',
-          cloudId: 'session-team-cloud',
-          championshipTeamId: 'champ-team-cloud-a',
-          syncStatus: 'synced',
-        }),
-      ],
-      games: [],
-      pointEvents: [],
-      gameReports: [],
-      sessionReports: [],
-      presenceRecords: [],
-      drafts: [],
-    });
-    championshipCloudService.fetchAll = async () => [
-      {
-        id: 'champ-local',
-        cloudId: 'champ-cloud',
-        communityId: 'community-cloud',
-        name: 'Liga',
-        format: 'round_robin',
-        classificationPoints: { win: 3, loss: 0 },
-        recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-01' },
-        createdAt: '2026-07-26T00:00:00.000Z',
-        updatedAt: '2026-07-26T00:00:00.000Z',
-      },
-    ];
-    championshipCloudService.fetchTeams = async () => [
-      {
-        id: 'champ-team-local-a',
-        cloudId: 'champ-team-cloud-a',
-        championshipId: 'champ-cloud',
-        name: 'Time A',
-        playerIds: ['player-cloud'],
-      },
-      {
-        id: 'champ-team-local-b',
-        cloudId: 'champ-team-cloud-b',
-        championshipId: 'champ-cloud',
-        name: 'Time B',
-        playerIds: [],
-      },
-    ];
-    championshipCloudService.fetchRounds = async () => [
-      {
-        id: 'round-local',
-        cloudId: 'round-cloud',
-        championshipId: 'champ-cloud',
-        round: 1,
-        teamAId: 'champ-team-cloud-a',
-        teamBId: 'champ-team-cloud-b',
-        scheduledDate: '2026-08-04T20:00',
-        skipped: false,
-        sessionId: 'session-cloud',
-      },
-    ];
-
-    const result = await syncService.downloadCloudDataToLocal('owner-1');
-
-    assert.equal(result.championships[0].communityId, 'community-local');
-    assert.equal(result.championshipTeams[0].championshipId, 'champ-local');
-    assert.deepEqual(result.championshipTeams[0].playerIds, ['player-local']);
-    assert.equal(result.teams[0].championshipTeamId, 'champ-team-local-a');
-    assert.deepEqual(result.championshipRounds[0], {
-      ...result.championshipRounds[0],
-      championshipId: 'champ-local',
-      teamAId: 'champ-team-local-a',
-      teamBId: 'champ-team-local-b',
-      sessionId: 'session-local',
-    });
-  } finally {
-    communityCloudService.fetchAll = originalCommunities;
-    playerCloudService.fetchAll = originalPlayers;
-    communityRulesCloudService.fetchAll = originalRules;
-    whatsappTemplateCloudService.fetchAll = originalTemplates;
-    communityPlayerCloudService.fetchAll = originalRelations;
-    playerEvaluationCloudService.fetchAll = originalEvaluations;
-    operationalCloudService.fetchAll = originalOperational;
-    championshipCloudService.fetchAll = originalChampionships;
-    championshipCloudService.fetchTeams = originalTeams;
-    championshipCloudService.fetchRounds = originalRounds;
-  }
-});
 
 function makeSession(overrides: Partial<Session> = {}): Session {
   return {
@@ -1286,9 +785,6 @@ test('consolidateDuplicateRecords merges old duplicates and remaps historical re
           updatedAt: '2026-06-03T08:00:00.000Z',
         },
       ],
-      championships: [],
-      championshipTeams: [],
-      championshipRounds: [],
     } as any,
     { ownerId: 'owner-1', deletedAt: '2026-06-04T00:00:00.000Z' },
   );
@@ -1728,7 +1224,6 @@ test('download com o catalogo online nao le comunidades, atletas, regras nem vin
     evaluations: playerEvaluationCloudService.fetchAll,
     templates: whatsappTemplateCloudService.fetchAll,
     operational: operationalCloudService.fetchAll,
-    championships: championshipCloudService.fetchAll,
   };
   const proibido = async () => {
     throw new Error('o sync nao deveria ler isto');
@@ -1740,7 +1235,6 @@ test('download com o catalogo online nao le comunidades, atletas, regras nem vin
     communityPlayerCloudService.fetchAll = proibido;
     playerEvaluationCloudService.fetchAll = proibido;
     whatsappTemplateCloudService.fetchAll = async () => [];
-    championshipCloudService.fetchAll = async () => [];
     operationalCloudService.fetchAll = async () => ({
       sessions: [],
       teams: [],
@@ -1768,7 +1262,6 @@ test('download com o catalogo online nao le comunidades, atletas, regras nem vin
     playerEvaluationCloudService.fetchAll = originals.evaluations;
     whatsappTemplateCloudService.fetchAll = originals.templates;
     operationalCloudService.fetchAll = originals.operational;
-    championshipCloudService.fetchAll = originals.championships;
   }
 });
 
@@ -1777,7 +1270,6 @@ test('download com as peladas no catalogo so le presenca e rascunhos', async () 
     fetchAll: operationalCloudService.fetchAll,
     presence: operationalCloudService.fetchPresenceAndDrafts,
     templates: whatsappTemplateCloudService.fetchAll,
-    championships: championshipCloudService.fetchAll,
   };
   try {
     operationalCloudService.fetchAll = async () => {
@@ -1788,7 +1280,6 @@ test('download com as peladas no catalogo so le presenca e rascunhos', async () 
       drafts: [],
     });
     whatsappTemplateCloudService.fetchAll = async () => [];
-    championshipCloudService.fetchAll = async () => [];
     const pelada = makeSession({ cloudId: 'session-cloud' });
     const result = await syncService.downloadCloudDataToLocal('owner-1', {
       communities: [],
@@ -1806,6 +1297,5 @@ test('download com as peladas no catalogo so le presenca e rascunhos', async () 
     operationalCloudService.fetchAll = originals.fetchAll;
     operationalCloudService.fetchPresenceAndDrafts = originals.presence;
     whatsappTemplateCloudService.fetchAll = originals.templates;
-    championshipCloudService.fetchAll = originals.championships;
   }
 });

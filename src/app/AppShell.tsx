@@ -80,7 +80,7 @@ import {
   ensureNoOtherActiveSession,
   resolveRoundSessionOpening,
 } from '../application/championshipUseCases';
-import { linkMaterializedRound } from '../application/championshipRoundLink';
+import { linkRoundToSessionOnline } from '../application/championshipWrites';
 import { appOk, productError, type AppResult } from '@app/appResult';
 import { UnsavedGuardHost } from '../components/common/GuardedLink';
 import { startQuickPelada } from '../application/peladaFlowUseCases';
@@ -113,7 +113,12 @@ export function AppShell() {
   const communityPresence = useCommunityPresence();
   const communityRules = useCommunityRules();
   const whatsAppLists = useWhatsAppListTemplates();
-  const championships = useChampionships();
+  const championships = useChampionships({
+    online: Boolean(auth.user && auth.isSupabaseConfigured),
+    userId: auth.user?.id ?? null,
+    communities: comm.communities,
+    players: play.players,
+  });
   const operationalPhase = derivePhase(sess.activeSession, sess.games);
   const history = useMemo(
     () => ({
@@ -184,18 +189,12 @@ export function AppShell() {
       whatsAppLists.rawTemplates,
       whatsAppLists.drafts,
       communityPresence.presenceRecords,
-      championships.rawChampionships,
-      championships.rawChampionshipTeams,
-      championships.rawChampionshipRounds,
     ]);
   }, [
     auth.user,
     whatsAppLists.rawTemplates,
     whatsAppLists.drafts,
     communityPresence.presenceRecords,
-    championships.rawChampionships,
-    championships.rawChampionshipTeams,
-    championships.rawChampionshipRounds,
   ]);
 
   const cloudSync = useCloudSync({
@@ -216,12 +215,6 @@ export function AppShell() {
     sessionReports: sess.sessionReports,
     presenceRecords: communityPresence.presenceRecords,
     setPresenceRecords: communityPresence.setPresenceRecords,
-    championships: championships.rawChampionships,
-    setChampionships: championships.setChampionships,
-    championshipTeams: championships.rawChampionshipTeams,
-    setChampionshipTeams: championships.setChampionshipTeams,
-    championshipRounds: championships.rawChampionshipRounds,
-    setChampionshipRounds: championships.setChampionshipRounds,
     onToast: toasts.push,
   });
 
@@ -437,6 +430,12 @@ export function AppShell() {
     if (result.ok === false) return result;
 
     if (sess.online) {
+      if (!round.cloudId) {
+        return productError(
+          'cloud_unavailable',
+          'A rodada ainda não está salva na nuvem. Atualize a página e tente novamente.',
+        );
+      }
       const community = comm.communities.find((item) => item.id === championship.communityId);
       if (!community) return productError('not_found', 'Comunidade da liga não encontrada.');
       const amarrada = bindMaterializedRoundToSession(result.value, '', now);
@@ -456,8 +455,9 @@ export function AppShell() {
         current.map((item) => (item.id === sessionId ? { ...item, ...rodada.sessionPatch } : item)),
       );
       await sess.flush();
-      const vinculo = await linkMaterializedRound({ roundCloudId: round.cloudId, sessionId });
-      championships.markRoundMaterialized(round.id, sessionId, vinculo);
+      const vinculo = await linkRoundToSessionOnline(round.cloudId, sessionId);
+      if (!vinculo.ok) return vinculo;
+      await championships.refresh();
       sess.setActiveSession({ ...result.value.session, id: sessionId, status: 'active' });
       navigate(paths.sessaoAtiva(championship.communityId));
       return appOk({ sessionId });

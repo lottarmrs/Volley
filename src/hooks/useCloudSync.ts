@@ -32,9 +32,6 @@ import {
   Community,
   CommunityPresence,
   CommunityRules,
-  Championship,
-  ChampionshipRound,
-  ChampionshipTeam,
   Game,
   GameReport,
   Player,
@@ -71,12 +68,6 @@ export interface CloudSyncDeps {
   sessionReports: SessionReport[];
   presenceRecords: CommunityPresence[];
   setPresenceRecords: (value: CommunityPresence[]) => void;
-  championships?: Championship[];
-  setChampionships?: (value: Championship[]) => void;
-  championshipTeams?: ChampionshipTeam[];
-  setChampionshipTeams?: (value: ChampionshipTeam[]) => void;
-  championshipRounds?: ChampionshipRound[];
-  setChampionshipRounds?: (value: ChampionshipRound[]) => void;
   /** Quantos registros locais ainda nao chegaram na nuvem; dispara o envio automatico. */
   pendingChanges?: number;
   /** Optional sink for user-facing feedback (e.g. toasts). */
@@ -134,13 +125,7 @@ export function useCloudSync(deps: CloudSyncDeps) {
 
   const connectivity = useConnectivity();
 
-  const buildPayload = (): LocalSyncPayload =>
-    buildLocalSyncPayload({
-      ...deps,
-      championships: deps.championships || [],
-      championshipTeams: deps.championshipTeams || [],
-      championshipRounds: deps.championshipRounds || [],
-    });
+  const buildPayload = (): LocalSyncPayload => buildLocalSyncPayload(deps);
 
   const applyResult = (result: LocalSyncPayload) => {
     // Cache de outra conta: a nuvem e autoritativa (o result foi buscado com a
@@ -155,9 +140,6 @@ export function useCloudSync(deps: CloudSyncDeps) {
     deps.setTemplates(normalized.templates);
     deps.setPresenceRecords(normalized.presenceRecords);
     deps.setDrafts(normalized.drafts);
-    deps.setChampionships?.(normalized.championships);
-    deps.setChampionshipTeams?.(normalized.championshipTeams);
-    deps.setChampionshipRounds?.(normalized.championshipRounds);
 
     const nowStr = new Date().toISOString();
     setLastSyncedAt(nowStr);

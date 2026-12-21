@@ -5,11 +5,7 @@ import { communityPlayerCloudService, CommunityPlayerDb } from './communityPlaye
 import { communityRulesCloudService } from './communityRulesCloudService';
 import { whatsappTemplateCloudService } from './whatsappTemplateCloudService';
 import { operationalCloudService, OperationalSyncPayload } from './operationalCloudService';
-import {
-  playerEvaluationCloudService,
-  isMissingTargetLookup,
-} from './playerEvaluationCloudService';
-import { championshipCloudService } from './championshipCloudService';
+import { playerEvaluationCloudService } from './playerEvaluationCloudService';
 import { assembleRoster } from '../../application/communityDataQueries';
 import {
   isTargetCohortSession,
@@ -22,9 +18,6 @@ import {
   Community,
   CommunityPresence,
   CommunityRules,
-  Championship,
-  ChampionshipRound,
-  ChampionshipTeam,
   Game,
   GameReport,
   Player,
@@ -41,9 +34,6 @@ export interface LocalSyncPayload extends OperationalSyncPayload {
   players: Player[];
   rules: CommunityRules[];
   templates: WhatsAppListTemplate[];
-  championships: Championship[];
-  championshipTeams: ChampionshipTeam[];
-  championshipRounds: ChampionshipRound[];
 }
 
 export interface OnlineCatalog {
@@ -682,25 +672,6 @@ function makeCloudIdLookup<T extends { id: string; cloudId?: string }>(items: T[
   return new Map(items.map((item) => [item.id.toLowerCase(), item.cloudId || item.id]));
 }
 
-function makePersistedCloudIdLookup<T extends { id: string; cloudId?: string }>(items: T[]) {
-  const lookup = new Map<string, string>();
-  for (const item of items) {
-    if (!item.cloudId) continue;
-    lookup.set(item.id.toLowerCase(), item.cloudId);
-    lookup.set(item.cloudId.toLowerCase(), item.cloudId);
-  }
-  return lookup;
-}
-
-function makeLocalIdLookup<T extends { id: string; cloudId?: string }>(items: T[]) {
-  const lookup = new Map<string, string>();
-  for (const item of items) {
-    lookup.set(item.id.toLowerCase(), item.id);
-    if (item.cloudId) lookup.set(item.cloudId.toLowerCase(), item.id);
-  }
-  return lookup;
-}
-
 function resolveCloudId(
   localOrCloudId: string | null | undefined,
   lookup: Map<string, string>,
@@ -956,19 +927,6 @@ export function consolidateDuplicateRecords(
         : draft.syncStatus,
   }));
 
-  const championships = local.championships.map((championship) => ({
-    ...championship,
-    communityId: remapId(championship.communityId, communityIdMap, summary),
-    syncStatus:
-      communityIdMap.size > 0 && !championship.deletedAt ? 'pending' : championship.syncStatus,
-  }));
-
-  const championshipTeams = local.championshipTeams.map((team) => ({
-    ...team,
-    playerIds: remapIdArray(team.playerIds, playerIdMap, summary),
-    syncStatus: playerIdMap.size > 0 && !team.deletedAt ? 'pending' : team.syncStatus,
-  }));
-
   return {
     payload: {
       communities,
@@ -983,9 +941,6 @@ export function consolidateDuplicateRecords(
       sessionReports,
       presenceRecords,
       drafts,
-      championships,
-      championshipTeams,
-      championshipRounds: local.championshipRounds,
     },
     summary,
   };
@@ -1209,107 +1164,7 @@ export const syncService = {
       }
     }
 
-    const updatedChampionships: Championship[] = [];
-    const tombstonedChampionshipIds = new Set<string>();
-    for (const championship of local.championships) {
-      try {
-        const communityCloudId = resolveCloudId(championship.communityId, communityCloudIds);
-        if (!communityCloudId || !communityCloudIds.has(championship.communityId.toLowerCase())) {
-          updatedChampionships.push(championship);
-          continue;
-        }
-        const uploaded = await championshipCloudService.upsertChampionship(
-          { ...championship, communityId: communityCloudId },
-          ownerId,
-        );
-        updatedChampionships.push(markSynced(championship, uploaded.cloudId, syncedAt));
-        if (championship.deletedAt) tombstonedChampionshipIds.add(championship.id.toLowerCase());
-      } catch (error) {
-        onIssue(`campeonato "${championship.name}"`, error);
-        updatedChampionships.push(championship);
-      }
-    }
-
-    const championshipCloudIds = makePersistedCloudIdLookup(updatedChampionships);
-    const persistedPlayerCloudIds = makePersistedCloudIdLookup(updatedPlayers);
-    const updatedChampionshipTeams: ChampionshipTeam[] = [];
-    for (const team of local.championshipTeams) {
-      try {
-        if (team.deletedAt && tombstonedChampionshipIds.has(team.championshipId.toLowerCase())) {
-          updatedChampionshipTeams.push(markSynced(team, team.cloudId, syncedAt));
-          continue;
-        }
-        const championshipCloudId = championshipCloudIds.get(team.championshipId.toLowerCase());
-        const playerCloudIdsForTeam = team.playerIds.map((playerId) =>
-          persistedPlayerCloudIds.get(playerId.toLowerCase()),
-        );
-        if (!championshipCloudId || playerCloudIdsForTeam.some((playerId) => !playerId)) {
-          updatedChampionshipTeams.push(team);
-          continue;
-        }
-        const uploaded = await championshipCloudService.upsertTeam(
-          { ...team, playerIds: playerCloudIdsForTeam as string[] },
-          championshipCloudId,
-        );
-        updatedChampionshipTeams.push(markSynced(team, uploaded.cloudId, syncedAt));
-      } catch (error) {
-        onIssue(`time de campeonato "${team.name}"`, error);
-        updatedChampionshipTeams.push(team);
-      }
-    }
-
     const updatedSessions: Session[] = [...local.sessions];
-
-    const sessionsById = new Map(
-      updatedSessions.map((session) => [
-        session.id.toLowerCase(),
-        {
-          ...session,
-          communityId: resolveCloudId(session.communityId, communityCloudIds) || null,
-        },
-      ]),
-    );
-
-    const championshipTeamCloudIds = makePersistedCloudIdLookup(updatedChampionshipTeams);
-    const sessionCloudIds = makePersistedCloudIdLookup(updatedSessions);
-    const updatedChampionshipRounds: ChampionshipRound[] = [];
-    for (const round of local.championshipRounds) {
-      try {
-        if (round.deletedAt && tombstonedChampionshipIds.has(round.championshipId.toLowerCase())) {
-          updatedChampionshipRounds.push(markSynced(round, round.cloudId, syncedAt));
-          continue;
-        }
-        const championshipCloudId = championshipCloudIds.get(round.championshipId.toLowerCase());
-        const teamACloudId = championshipTeamCloudIds.get(round.teamAId.toLowerCase());
-        const teamBCloudId = championshipTeamCloudIds.get(round.teamBId.toLowerCase());
-        const sessionCloudId = round.sessionId
-          ? sessionCloudIds.get(round.sessionId.toLowerCase())
-          : undefined;
-        if (
-          !championshipCloudId ||
-          !teamACloudId ||
-          !teamBCloudId ||
-          (round.sessionId && !sessionCloudId)
-        ) {
-          updatedChampionshipRounds.push(round);
-          continue;
-        }
-        const roundForUpload = {
-          ...round,
-          sessionId: sessionCloudId,
-        };
-        const uploaded = await championshipCloudService.upsertRound(
-          roundForUpload,
-          championshipCloudId,
-          teamACloudId,
-          teamBCloudId,
-        );
-        updatedChampionshipRounds.push(markSynced(round, uploaded.cloudId, syncedAt));
-      } catch (error) {
-        onIssue(`rodada ${round.round}`, error);
-        updatedChampionshipRounds.push(round);
-      }
-    }
 
     const updatedTeams = local.teams;
     const updatedGames = local.games;
@@ -1478,9 +1333,6 @@ export const syncService = {
       sessionReports: updatedSessionReports,
       presenceRecords: visibleOrPendingDelete(updatedPresenceRecords),
       drafts: visibleOrPendingDelete(updatedDrafts),
-      championships: visible(updatedChampionships),
-      championshipTeams: visible(updatedChampionshipTeams),
-      championshipRounds: visible(updatedChampionshipRounds),
     };
   },
 
@@ -1491,34 +1343,14 @@ export const syncService = {
     const cloudCommunities = catalog?.communities ?? (await communityCloudService.fetchAll());
     const cloudPlayers = catalog?.players ?? (await playerCloudService.fetchAll());
 
-    const [
-      cloudRules,
-      cloudTemplates,
-      cloudRelations,
-      cloudEvaluations,
-      operational,
-      cloudChampionships,
-    ] = await Promise.all([
-      catalog ? Promise.resolve(catalog.rules) : communityRulesCloudService.fetchAll(),
-      whatsappTemplateCloudService.fetchAll(),
-      catalog ? Promise.resolve([]) : communityPlayerCloudService.fetchAll(),
-      catalog ? Promise.resolve([]) : playerEvaluationCloudService.fetchAll(),
-      catalog?.sessions ? operationalWithCatalog(catalog) : operationalCloudService.fetchAll(),
-      championshipCloudService.fetchAll(),
-    ]);
-
-    const championshipChildren = await Promise.all(
-      cloudChampionships.map(async (championship) => {
-        const championshipCloudId = championship.cloudId || championship.id;
-        const [teams, rounds] = await Promise.all([
-          championshipCloudService.fetchTeams(championshipCloudId),
-          championshipCloudService.fetchRounds(championshipCloudId),
-        ]);
-        return { teams, rounds };
-      }),
-    );
-    const cloudChampionshipTeams = championshipChildren.flatMap((entry) => entry.teams);
-    const cloudChampionshipRounds = championshipChildren.flatMap((entry) => entry.rounds);
+    const [cloudRules, cloudTemplates, cloudRelations, cloudEvaluations, operational] =
+      await Promise.all([
+        catalog ? Promise.resolve(catalog.rules) : communityRulesCloudService.fetchAll(),
+        whatsappTemplateCloudService.fetchAll(),
+        catalog ? Promise.resolve([]) : communityPlayerCloudService.fetchAll(),
+        catalog ? Promise.resolve([]) : playerEvaluationCloudService.fetchAll(),
+        catalog?.sessions ? operationalWithCatalog(catalog) : operationalCloudService.fetchAll(),
+      ]);
 
     const mappedPlayers = catalog
       ? cloudPlayers
@@ -1529,52 +1361,12 @@ export const syncService = {
           ownerId,
         });
 
-    const communityLocalIds = makeLocalIdLookup(cloudCommunities);
-    const playerLocalIds = makeLocalIdLookup(cloudPlayers);
-    const championshipLocalIds = makeLocalIdLookup(cloudChampionships);
-    const championshipTeamLocalIds = makeLocalIdLookup(cloudChampionshipTeams);
-    const sessionLocalIds = makeLocalIdLookup(operational.sessions);
-    const mappedChampionships = cloudChampionships.map((championship) => ({
-      ...championship,
-      communityId:
-        communityLocalIds.get(championship.communityId.toLowerCase()) || championship.communityId,
-    }));
-    const mappedChampionshipTeams = cloudChampionshipTeams.map((team) => ({
-      ...team,
-      championshipId:
-        championshipLocalIds.get(team.championshipId.toLowerCase()) || team.championshipId,
-      playerIds: team.playerIds.map(
-        (playerId) => playerLocalIds.get(playerId.toLowerCase()) || playerId,
-      ),
-    }));
-    const mappedChampionshipRounds = cloudChampionshipRounds.map((round) => ({
-      ...round,
-      championshipId:
-        championshipLocalIds.get(round.championshipId.toLowerCase()) || round.championshipId,
-      teamAId: championshipTeamLocalIds.get(round.teamAId.toLowerCase()) || round.teamAId,
-      teamBId: championshipTeamLocalIds.get(round.teamBId.toLowerCase()) || round.teamBId,
-      sessionId: round.sessionId
-        ? sessionLocalIds.get(round.sessionId.toLowerCase()) || round.sessionId
-        : undefined,
-    }));
-    const mappedOperationalTeams = operational.teams.map((team) => ({
-      ...team,
-      championshipTeamId: team.championshipTeamId
-        ? championshipTeamLocalIds.get(team.championshipTeamId.toLowerCase()) ||
-          team.championshipTeamId
-        : undefined,
-    }));
-
     return {
       communities: cloudCommunities,
       players: mappedPlayers,
       rules: cloudRules,
       templates: cloudTemplates,
-      championships: mappedChampionships,
-      championshipTeams: mappedChampionshipTeams,
-      championshipRounds: mappedChampionshipRounds,
       ...operational,
-      teams: mappedOperationalTeams,
     };
   },
 
@@ -1612,19 +1404,6 @@ export const syncService = {
         getId: (item) => `${item.communityId}:${item.date}`,
       }),
       drafts: mergeEntityLists(repairedLocal.drafts, cloud.drafts, { getId: (item) => item.id }),
-      championships: mergeEntityLists(repairedLocal.championships, cloud.championships, {
-        getId: (item) => item.id,
-      }),
-      championshipTeams: mergeEntityLists(
-        repairedLocal.championshipTeams,
-        cloud.championshipTeams,
-        { getId: (item) => item.id },
-      ),
-      championshipRounds: mergeEntityLists(
-        repairedLocal.championshipRounds,
-        cloud.championshipRounds,
-        { getId: (item) => item.id },
-      ),
     };
 
     return this.uploadLocalDataToCloud(merged, ownerId, {

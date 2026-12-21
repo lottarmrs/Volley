@@ -142,14 +142,14 @@ Community defaults must never rewrite existing Session history (GINV-COM-003).
 
 | Field | Current state |
 | --- | --- |
-| Sources | `LocalSyncPayload`, `STORAGE_KEYS` |
-| Payload key | `championships` |
+| Sources | `STORAGE_KEYS` |
+| Payload key | — |
 | Local storage key | `championships` |
 | Cloud table / RPC | `championships` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
+| Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts`<br>`logic/tournament.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [ligas, userId] and championshipWrites; localStorage only offline/without account. |
+| Current merge | Server-authoritative in online mode; local state only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | championships -> communities(id) cascade. |
 | Target owner | `N2.08-competitions` |
@@ -157,20 +157,20 @@ Community defaults must never rewrite existing Session history (GINV-COM-003).
 | Migration class | `MIGRATE_TO_TARGET_MODEL` |
 | Remaining surfaces | `components/championship/ChampionshipDetailView.tsx`<br>`components/championship/ChampionshipWizardView.tsx` |
 
-Fixture and Match must stay separate in the target (GINV-MATCH-001, GINV-COMP-001).
+Retired from generic syncService in Ciclo 1; Fixture and Match must stay separate in the target (GINV-MATCH-001, GINV-COMP-001).
 
 ## championship teams
 
 | Field | Current state |
 | --- | --- |
-| Sources | `LocalSyncPayload`, `STORAGE_KEYS` |
-| Payload key | `championshipTeams` |
+| Sources | `STORAGE_KEYS` |
+| Payload key | — |
 | Local storage key | `championshipTeams` |
-| Cloud table / RPC | `championship_teams` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
+| Cloud table / RPC | `championship_teams`<br>`rpc:set_championship_team_court_positions` |
+| Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts`<br>`logic/tournament.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [ligas, userId] and championshipWrites; localStorage only offline/without account. |
+| Current merge | Server-authoritative in online mode; local state only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | championship_teams -> championships(id) cascade. |
 | Target owner | `N2.08-competitions` |
@@ -178,18 +178,20 @@ Fixture and Match must stay separate in the target (GINV-MATCH-001, GINV-COMP-00
 | Migration class | `MIGRATE_TO_TARGET_MODEL` |
 | Remaining surfaces | `components/championship/ChampionshipDetailView.tsx` |
 
+Retired from generic syncService in Ciclo 1.
+
 ## championship rounds
 
 | Field | Current state |
 | --- | --- |
-| Sources | `LocalSyncPayload`, `STORAGE_KEYS` |
-| Payload key | `championshipRounds` |
+| Sources | `STORAGE_KEYS` |
+| Payload key | — |
 | Local storage key | `championshipRounds` |
-| Cloud table / RPC | `championship_rounds` |
-| Legacy writers | `infra/supabase/syncService.ts`<br>`infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
+| Cloud table / RPC | `championship_rounds`<br>`rpc:link_championship_round_to_session`<br>`rpc:reschedule_championship_round` |
+| Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts`<br>`logic/tournament.ts` |
-| Current authority | Split local/cloud. |
-| Current merge | Generic last-write-wins in mergeEntityLists (syncService): newer updatedAt overwrites, tombstone via deletedAt. |
+| Current authority | Online via TanStack Query [ligas, userId] and championshipWrites; localStorage only offline/without account. |
+| Current merge | Server-authoritative in online mode; local state only without account. |
 | Lifecycle fields | `createdAt`<br>`updatedAt`<br>`cloudId`<br>`syncStatus`<br>`deletedAt` |
 | FK / delete | championship_rounds -> championships(id) cascade, championship_teams(id) cascade, sessions(id) set null. |
 | Target owner | `N2.08-competitions` |
@@ -197,7 +199,7 @@ Fixture and Match must stay separate in the target (GINV-MATCH-001, GINV-COMP-00
 | Migration class | `MIGRATE_TO_TARGET_MODEL` |
 | Remaining surfaces | `components/championship/ChampionshipDetailView.tsx` |
 
-ChampionshipRound is the current stand-in for Fixture; it is a named W8 legacy surface in C6.06.
+Retired from generic syncService in Ciclo 1. ChampionshipRound is the current stand-in for Fixture; it is a named W8 legacy surface in C6.06.
 
 ## sessions
 
@@ -620,19 +622,19 @@ An ID array used as convenience state; must not become canonical roster authorit
 | Sources | `STORAGE_KEYS` |
 | Payload key | — |
 | Local storage key | `championshipRequests` |
-| Cloud table / RPC | — |
-| Legacy writers | `hooks/useChampionships.ts` |
+| Cloud table / RPC | `championship_requests`<br>`rpc:create_championship_request`<br>`rpc:respond_championship_request`<br>`rpc:decide_championship_request` |
+| Legacy writers | `infra/supabase/championshipCloudService.ts`<br>`hooks/useChampionships.ts` |
 | Legacy readers | `hooks/useChampionships.ts` |
-| Current authority | Local device only; never synced. |
-| Current merge | None. |
-| Lifecycle fields | — |
-| FK / delete | n/a |
+| Current authority | Online via TanStack Query [ligas, userId] and SECURITY DEFINER RPCs; localStorage only offline/without account. |
+| Current merge | Server-authoritative in online mode; local state only without account. |
+| Lifecycle fields | `status`<br>`created_at`<br>`updated_at` |
+| FK / delete | championship_requests -> championships(id) cascade, championship_teams(id) cascade, championship_rounds(id) cascade. |
 | Target owner | `N2.08-competitions` |
 | Target wave | `W8` |
 | Migration class | `MIGRATE_TO_TARGET_MODEL` |
 | Remaining surfaces | `components/championship/ChampionshipDetailView.tsx` |
 
-Governance-adjacent state held only on one device. Governance is online-authoritative in the target (ADR-OFF-004), so this cannot stay local.
+Migrated online in Ciclo 1 via RPCs (ADR-OFF-004); localStorage remains only for unauthenticated local mode.
 
 ## sync issue ledger
 

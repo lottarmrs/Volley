@@ -4,7 +4,7 @@ import type {
   ChampionshipRegulation,
   ChampionshipRound,
   ChampionshipRoundStage,
-} from '../shared/types/session';
+} from '../types';
 import { generateRoundDates } from './championship';
 import { generateTournamentSchedule } from './tournament';
 

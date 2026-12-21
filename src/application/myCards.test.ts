@@ -232,3 +232,56 @@ test('numeros da avaliacao falharam: carta com erro, nao carregando', () => {
   assert.equal(c1.loading, false);
   assert.equal(cartas.find((c) => c.community.id === 'c2')!.erro, false);
 });
+
+test('sessao apenas com jogo walkover (25x0 / 25x0) nao conta para Minha Carta', () => {
+  const woSession = {
+    id: 's-wo',
+    communityId: 'c3',
+    name: 'WO',
+    date: '2026-10-01',
+    status: 'finished',
+  } as unknown as Session;
+  const woTeams = [
+    { id: 's-wo-a', sessionId: 's-wo', name: 'A', playerIds: ['ana'] },
+    { id: 's-wo-b', sessionId: 's-wo', name: 'B', playerIds: ['bia'] },
+  ] as unknown as Team[];
+  const woGame = {
+    id: 's-wo-g1',
+    sessionId: 's-wo',
+    teamAId: 's-wo-a',
+    teamBId: 's-wo-b',
+    scoreA: 25,
+    scoreB: 0,
+    sets: [
+      { scoreA: 25, scoreB: 0 },
+      { scoreA: 25, scoreB: 0 },
+    ],
+    winnerTeamId: 's-wo-a',
+    loserTeamId: 's-wo-b',
+    status: 'walkover',
+    finishReason: 'walkover',
+  } as unknown as Game;
+
+  const cartas = buildMyCards({
+    player: ana,
+    communities: comunidades,
+    history: {
+      ...history,
+      sessions: [...history.sessions, woSession],
+      teams: [...history.teams, ...woTeams],
+      games: [...history.games, woGame],
+    },
+    skillValuesByCommunity: new Map([
+      ['c1', new Map()],
+      ['c2', new Map()],
+      ['c3', new Map()],
+    ]),
+  });
+
+  const c3 = cartas.find((c) => c.community.id === 'c3')!;
+  assert.equal(c3.jogo.peladas, 0);
+  assert.equal(c3.jogo.jogos, 0);
+  assert.equal(c3.jogo.vitorias, 0);
+  assert.equal(c3.lastPlayedAt, null);
+  assert.equal(c3.card.achievements.find((a) => a.id === 'shared_cria')!.current, 0);
+});

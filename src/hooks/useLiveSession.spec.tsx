@@ -410,4 +410,40 @@ describe('useLiveSession multi-set and tournament scheduling', () => {
       finishReason: 'walkover',
     });
   });
+
+  it('registerWalkover gera 2x0 (25x0 / 25x0) em jogo multi-set (setTargets [25, 25, 15])', () => {
+    const { result } = renderHook(() =>
+      useHarness(
+        buildFixture(
+          { config: undefined },
+          {
+            status: 'scheduled',
+            setTargets: [25, 25, 15],
+            metadata: {
+              tieBreakMethod: 'direct_3',
+              maxPoints: 25,
+              hardPointCap: null,
+            },
+          },
+        ),
+      ),
+    );
+
+    act(() => {
+      result.current.live.registerWalkover('g1', 'team-b');
+    });
+
+    expect(result.current.games[0]).toMatchObject({
+      status: 'walkover',
+      scoreA: 0,
+      scoreB: 25,
+      sets: [
+        { scoreA: 0, scoreB: 25 },
+        { scoreA: 0, scoreB: 25 },
+      ],
+      winnerTeamId: 'team-b',
+      loserTeamId: 'team-a',
+      finishReason: 'walkover',
+    });
+  });
 });

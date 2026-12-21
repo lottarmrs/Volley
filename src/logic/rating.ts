@@ -14,6 +14,7 @@ const isCriticalFor = (pos: string, attr: keyof Attributes) =>
  *   `scoreA/scoreB` o duplicam — não somar de novo).
  */
 export const gameExposure = (game: Game): number => {
+  if (game.status === 'walkover') return 0;
   const hasSets = !!game.sets && game.sets.length > 0;
   const fromSets = (game.sets || []).reduce((sum, s) => sum + (s.scoreA || 0) + (s.scoreB || 0), 0);
   const current = (game.scoreA || 0) + (game.scoreB || 0);

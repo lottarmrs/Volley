@@ -539,7 +539,14 @@ export function useLiveSession(
           if (game.id !== gameId || !['scheduled', 'active', 'paused'].includes(game.status))
             return game;
           const pointsPerGame = game.metadata?.maxPoints ?? activeSession?.config?.maxPoints ?? 15;
-          return createWalkoverResult(game, winnerTeamId, pointsPerGame);
+          const walkoverScore =
+            game.setTargets && game.setTargets.length > 1
+              ? {
+                  setsWon: Math.ceil(game.setTargets.length / 2),
+                  setPoints: game.setTargets[0] || pointsPerGame,
+                }
+              : undefined;
+          return createWalkoverResult(game, winnerTeamId, pointsPerGame, walkoverScore);
         }),
       );
     },

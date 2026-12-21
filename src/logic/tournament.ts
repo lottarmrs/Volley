@@ -1,4 +1,12 @@
-import { Game, PointEvent, Player, Team, TournamentFormat, TournamentConfig } from '../types';
+import {
+  Game,
+  PointEvent,
+  Player,
+  StandingRule,
+  Team,
+  TournamentFormat,
+  TournamentConfig,
+} from '../types';
 import { isCreditedPoint } from './match';
 
 export interface ScheduledTournamentMatch {
@@ -14,13 +22,166 @@ export interface TournamentStanding {
   gamesPlayed: number;
   wins: number;
   losses: number;
+  setsWon: number;
+  setsLost: number;
+  setAverage: number;
   classificationPoints: number;
   pointsFor: number;
   pointsAgainst: number;
   pointDifference: number;
+  pointAverage: number;
   winRate: number;
   position: number;
   tieBreakerReason?: string;
+}
+
+export interface WalkoverScoreConfig {
+  setsWon: number;
+  setPoints: number;
+}
+
+type ClassificationPointsConfig = {
+  win: number;
+  loss: number;
+  win20?: number;
+  loss02?: number;
+  win21?: number;
+  loss12?: number;
+  walkoverWin?: number;
+  walkoverLoss?: number;
+};
+
+const MINI_TABLE_RULES: readonly StandingRule[] = [
+  'wins',
+  'classificationPoints',
+  'setAverage',
+  'pointAverage',
+];
+
+const RULE_REASON_LABEL: Record<StandingRule, string> = {
+  wins: 'vitórias',
+  classificationPoints: 'pontos',
+  setAverage: 'set average',
+  pointAverage: 'point average',
+  pointDifference: 'saldo de pontos',
+  pointsFor: 'pontos pro',
+  pointsAgainst: 'menor número de pontos contra',
+  headToHead: 'confronto direto',
+};
+
+function computeAverage(numerator: number, denominator: number): number {
+  return denominator === 0 ? (numerator > 0 ? Infinity : 0) : numerator / denominator;
+}
+
+function compareDesc(aVal: number, bVal: number): number {
+  if (aVal === bVal) return 0;
+  return bVal > aVal ? 1 : -1;
+}
+
+function compareAsc(aVal: number, bVal: number): number {
+  if (aVal === bVal) return 0;
+  return aVal > bVal ? 1 : -1;
+}
+
+function accumulateStandingRows(
+  teamIds: string[],
+  games: Game[],
+  classPoints: ClassificationPointsConfig,
+): TournamentStanding[] {
+  const map = new Map<string, TournamentStanding>(
+    teamIds.map((id) => [
+      id,
+      {
+        teamId: id,
+        gamesPlayed: 0,
+        wins: 0,
+        losses: 0,
+        setsWon: 0,
+        setsLost: 0,
+        setAverage: 0,
+        classificationPoints: 0,
+        pointsFor: 0,
+        pointsAgainst: 0,
+        pointDifference: 0,
+        pointAverage: 0,
+        winRate: 0,
+        position: 0,
+      },
+    ]),
+  );
+
+  const hasSetBasedPoints =
+    classPoints.win20 !== undefined ||
+    classPoints.win21 !== undefined ||
+    classPoints.loss02 !== undefined ||
+    classPoints.loss12 !== undefined;
+
+  games.forEach((game) => {
+    const a = map.get(game.teamAId);
+    const b = map.get(game.teamBId);
+    if (!a || !b || !game.winnerTeamId) return;
+
+    a.gamesPlayed++;
+    b.gamesPlayed++;
+
+    const { pointsA, pointsB } = matchTotals(game);
+    a.pointsFor += pointsA;
+    a.pointsAgainst += pointsB;
+    b.pointsFor += pointsB;
+    b.pointsAgainst += pointsA;
+
+    const winnerIsA = game.winnerTeamId === game.teamAId;
+    let setsA = 0;
+    let setsB = 0;
+    if (game.sets && game.sets.length > 0) {
+      for (const s of game.sets) {
+        if (s.scoreA > s.scoreB) setsA++;
+        else if (s.scoreB > s.scoreA) setsB++;
+      }
+    } else {
+      setsA = winnerIsA ? 1 : 0;
+      setsB = winnerIsA ? 0 : 1;
+    }
+
+    a.setsWon += setsA;
+    a.setsLost += setsB;
+    b.setsWon += setsB;
+    b.setsLost += setsA;
+
+    const winner = winnerIsA ? a : b;
+    const loser = winnerIsA ? b : a;
+    let winPts: number;
+    let lossPts: number;
+    if (game.status === 'walkover') {
+      winPts = classPoints.walkoverWin ?? classPoints.win20 ?? classPoints.win;
+      lossPts = classPoints.walkoverLoss ?? classPoints.loss02 ?? classPoints.loss;
+    } else if (game.sets && game.sets.length >= 2 && hasSetBasedPoints) {
+      const loserSets = winnerIsA ? setsB : setsA;
+      if (loserSets === 0) {
+        winPts = classPoints.win20 ?? classPoints.win;
+        lossPts = classPoints.loss02 ?? classPoints.loss;
+      } else {
+        winPts = classPoints.win21 ?? classPoints.win;
+        lossPts = classPoints.loss12 ?? classPoints.loss;
+      }
+    } else {
+      winPts = classPoints.win;
+      lossPts = classPoints.loss;
+    }
+
+    winner.wins++;
+    winner.classificationPoints += winPts;
+    loser.losses++;
+    loser.classificationPoints += lossPts;
+  });
+
+  return [...map.values()].map((row) => ({
+    ...row,
+    setAverage: computeAverage(row.setsWon, row.setsLost),
+    pointDifference: row.pointsFor - row.pointsAgainst,
+    pointAverage: computeAverage(row.pointsFor, row.pointsAgainst),
+    winRate: row.gamesPlayed > 0 ? Math.round((row.wins / row.gamesPlayed) * 100) : 0,
+  }));
 }
 
 export interface TournamentMVP {
@@ -144,82 +305,157 @@ function resequenceRounds(matches: ScheduledTournamentMatch[]) {
 export function calculateTournamentStandings(
   games: Game[],
   teamIds: string[],
-  classPoints: { win: number; loss: number; walkoverWin?: number; walkoverLoss?: number },
+  classPoints: ClassificationPointsConfig,
+  standingsRules?: StandingRule[],
 ): TournamentStanding[] {
-  const map = new Map<string, TournamentStanding>(
-    teamIds.map((id) => [
-      id,
-      {
-        teamId: id,
-        gamesPlayed: 0,
-        wins: 0,
-        losses: 0,
-        classificationPoints: 0,
-        pointsFor: 0,
-        pointsAgainst: 0,
-        pointDifference: 0,
-        winRate: 0,
-        position: 0,
-      },
-    ]),
-  );
-
-  const finishedGames = games.filter((g) => isResultGame(g));
+  const nonReserveFinishedGames = games.filter((g) => isResultGame(g) && g.stage !== 'reserve');
+  const qualifyingGames = nonReserveFinishedGames.filter((g) => !g.stage || g.stage === 'group');
   const drawOrder = [
     ...new Set(
-      [...finishedGames]
+      [...qualifyingGames]
         .sort((a, b) => a.sequenceNumber - b.sequenceNumber || a.id.localeCompare(b.id))
         .flatMap((g) => [g.teamAId, g.teamBId]),
     ),
   ];
 
-  finishedGames.forEach((game) => {
-    const a = map.get(game.teamAId);
-    const b = map.get(game.teamBId);
-    if (!a || !b || !game.winnerTeamId) return;
-
-    a.gamesPlayed++;
-    b.gamesPlayed++;
-
-    const { pointsA, pointsB } = matchTotals(game);
-    a.pointsFor += pointsA;
-    a.pointsAgainst += pointsB;
-    b.pointsFor += pointsB;
-    b.pointsAgainst += pointsA;
-
-    const winner = game.winnerTeamId === game.teamAId ? a : b;
-    const loser = game.winnerTeamId === game.teamAId ? b : a;
-    const winPts =
-      game.status === 'walkover' ? (classPoints.walkoverWin ?? classPoints.win) : classPoints.win;
-    const lossPts =
-      game.status === 'walkover'
-        ? (classPoints.walkoverLoss ?? classPoints.loss)
-        : classPoints.loss;
-
-    winner.wins++;
-    winner.classificationPoints += winPts;
-    loser.losses++;
-    loser.classificationPoints += lossPts;
-  });
-
-  const rows = [...map.values()].map((row) => ({
-    ...row,
-    pointDifference: row.pointsFor - row.pointsAgainst,
-    winRate: row.gamesPlayed > 0 ? Math.round((row.wins / row.gamesPlayed) * 100) : 0,
-  }));
+  const rows = accumulateStandingRows(teamIds, qualifyingGames, classPoints);
+  const useCustomRules = !!standingsRules && standingsRules.length > 0;
 
   const standings = rows
     .sort(
       (a, b) =>
-        compareTournamentStandings(a, b, finishedGames, rows) ||
+        (useCustomRules
+          ? compareByRules(a, b, qualifyingGames, rows, standingsRules, classPoints)
+          : compareTournamentStandings(a, b, qualifyingGames, rows)) ||
         drawOrder.indexOf(a.teamId) - drawOrder.indexOf(b.teamId),
     )
     .map((standing, index, sorted) => ({
       ...standing,
       position: index + 1,
-      tieBreakerReason: getTieBreakerReason(standing, sorted[index - 1], finishedGames, sorted),
+      tieBreakerReason: useCustomRules
+        ? getConfiguredTieBreakerReason(
+            standing,
+            sorted[index - 1],
+            qualifyingGames,
+            sorted,
+            standingsRules,
+            classPoints,
+          )
+        : getTieBreakerReason(standing, sorted[index - 1], qualifyingGames, sorted),
     }));
-  return applyFinalResults(finishedGames, standings);
+  return applyFinalResults(nonReserveFinishedGames, standings);
+}
+
+function compareScalarRule(
+  a: TournamentStanding,
+  b: TournamentStanding,
+  rule: Exclude<StandingRule, 'headToHead'>,
+): number {
+  switch (rule) {
+    case 'wins':
+      return compareDesc(a.wins, b.wins);
+    case 'classificationPoints':
+      return compareDesc(a.classificationPoints, b.classificationPoints);
+    case 'setAverage':
+      return compareDesc(a.setAverage, b.setAverage);
+    case 'pointAverage':
+      return compareDesc(a.pointAverage, b.pointAverage);
+    case 'pointDifference':
+      return compareDesc(a.pointDifference, b.pointDifference);
+    case 'pointsFor':
+      return compareDesc(a.pointsFor, b.pointsFor);
+    case 'pointsAgainst':
+      return compareAsc(a.pointsAgainst, b.pointsAgainst);
+  }
+}
+
+function compareStandingRule(
+  a: TournamentStanding,
+  b: TournamentStanding,
+  rule: StandingRule,
+  games: Game[],
+  rows: TournamentStanding[],
+  precedingRules: readonly StandingRule[],
+  classPoints: ClassificationPointsConfig,
+): number {
+  if (rule !== 'headToHead') return compareScalarRule(a, b, rule);
+
+  const tiedGroup = rows.filter((row) =>
+    precedingRules.every((prevRule) =>
+      prevRule === 'headToHead' ? true : compareScalarRule(a, row, prevRule) === 0,
+    ),
+  );
+  if (tiedGroup.length === 2) {
+    return compareHeadToHead(a.teamId, b.teamId, games);
+  }
+  if (tiedGroup.length >= 3) {
+    const tiedIds = new Set(tiedGroup.map((row) => row.teamId));
+    const miniGames = games.filter((g) => tiedIds.has(g.teamAId) && tiedIds.has(g.teamBId));
+    const miniRows = accumulateStandingRows(
+      tiedGroup.map((row) => row.teamId),
+      miniGames,
+      classPoints,
+    );
+    const miniById = new Map(miniRows.map((row) => [row.teamId, row]));
+    const miniA = miniById.get(a.teamId);
+    const miniB = miniById.get(b.teamId);
+    if (!miniA || !miniB) return 0;
+
+    for (const miniRule of MINI_TABLE_RULES) {
+      if (miniRule === 'headToHead') continue;
+      const diff = compareScalarRule(miniA, miniB, miniRule);
+      if (diff !== 0) return diff;
+    }
+  }
+  return 0;
+}
+
+function compareByRules(
+  a: TournamentStanding,
+  b: TournamentStanding,
+  games: Game[],
+  rows: TournamentStanding[],
+  standingsRules: readonly StandingRule[],
+  classPoints: ClassificationPointsConfig,
+): number {
+  for (let i = 0; i < standingsRules.length; i++) {
+    const diff = compareStandingRule(
+      a,
+      b,
+      standingsRules[i],
+      games,
+      rows,
+      standingsRules.slice(0, i),
+      classPoints,
+    );
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+function getConfiguredTieBreakerReason(
+  current: TournamentStanding,
+  previous: TournamentStanding | undefined,
+  games: Game[],
+  sorted: TournamentStanding[],
+  standingsRules: readonly StandingRule[],
+  classPoints: ClassificationPointsConfig,
+): string | undefined {
+  if (!previous) return undefined;
+  for (let i = 0; i < standingsRules.length; i++) {
+    const rule = standingsRules[i];
+    const diff = compareStandingRule(
+      previous,
+      current,
+      rule,
+      games,
+      sorted,
+      standingsRules.slice(0, i),
+      classPoints,
+    );
+    if (diff !== 0) return i === 0 ? undefined : RULE_REASON_LABEL[rule];
+  }
+  return current.gamesPlayed ? 'ordem de aparição na tabela inicial' : undefined;
 }
 
 function compareTournamentStandings(
@@ -321,8 +557,26 @@ export function createWalkoverResult(
   game: Game,
   winnerTeamId: string,
   pointsPerGame: number,
+  walkoverScore?: WalkoverScoreConfig,
 ): Game {
   const winnerIsA = winnerTeamId === game.teamAId;
+  if (walkoverScore && walkoverScore.setsWon >= 2) {
+    const sets = Array.from({ length: walkoverScore.setsWon }, () => ({
+      scoreA: winnerIsA ? walkoverScore.setPoints : 0,
+      scoreB: winnerIsA ? 0 : walkoverScore.setPoints,
+    }));
+    return {
+      ...game,
+      sets,
+      scoreA: winnerIsA ? walkoverScore.setPoints : 0,
+      scoreB: winnerIsA ? 0 : walkoverScore.setPoints,
+      winnerTeamId,
+      loserTeamId: winnerIsA ? game.teamBId : game.teamAId,
+      status: 'walkover',
+      finishedAt: new Date().toISOString(),
+      finishReason: 'walkover',
+    };
+  }
   return {
     ...game,
     scoreA: winnerIsA ? pointsPerGame : 0,

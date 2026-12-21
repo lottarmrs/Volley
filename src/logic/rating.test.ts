@@ -284,3 +284,40 @@ test('session rating is null when the player has no team/exposure', () => {
   });
   assert.equal(session, null);
 });
+
+test('walkover game has zero exposure, baseline match rating and null session rating', () => {
+  const op = player('op', 'oposto');
+  const teams = [{ id: 'teamA', playerIds: ['op'] }] as unknown as Team[];
+  const woGame = game({
+    status: 'walkover',
+    scoreA: 25,
+    scoreB: 0,
+    sets: [
+      { scoreA: 25, scoreB: 0 },
+      { scoreA: 25, scoreB: 0 },
+    ],
+    winnerTeamId: 'teamA',
+    loserTeamId: 'teamB',
+    finishReason: 'walkover',
+  });
+
+  assert.equal(gameExposure(woGame), 0);
+  assert.equal(
+    calculateMatchRating({
+      player: op,
+      game: woGame,
+      gamePoints: [],
+      playerTeamId: 'teamA',
+    }),
+    6,
+  );
+  assert.equal(
+    calculateSessionRating({
+      player: op,
+      sessionGames: [woGame],
+      sessionPoints: [],
+      teams,
+    }),
+    null,
+  );
+});

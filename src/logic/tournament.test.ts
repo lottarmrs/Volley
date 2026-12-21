@@ -565,3 +565,636 @@ test('a classificação jamais troca os lados de uma decisão já disputada', ()
   });
   assert.deepEqual(propagateKnockoutResults([fase, final], 'session', config)[1], final);
 });
+
+const cbvPoints = {
+  win: 3,
+  loss: 0,
+  win20: 3,
+  loss02: 0,
+  win21: 2,
+  loss12: 1,
+  walkoverWin: 3,
+  walkoverLoss: 0,
+};
+
+const cbvRules = [
+  'wins',
+  'classificationPoints',
+  'setAverage',
+  'pointAverage',
+  'headToHead',
+] as const;
+
+test('createWalkoverResult gera 2x0 (25x0 / 25x0) quando walkoverScore multi-set e informado', () => {
+  const base = game({
+    id: 'wo-1',
+    teamAId: 'team-a',
+    teamBId: 'team-b',
+    stage: 'group',
+  });
+
+  const winA = createWalkoverResult(base, 'team-a', 15, { setsWon: 2, setPoints: 25 });
+  assert.equal(winA.status, 'walkover');
+  assert.equal(winA.finishReason, 'walkover');
+  assert.equal(winA.scoreA, 25);
+  assert.equal(winA.scoreB, 0);
+  assert.equal(winA.winnerTeamId, 'team-a');
+  assert.equal(winA.loserTeamId, 'team-b');
+  assert.deepEqual(winA.sets, [
+    { scoreA: 25, scoreB: 0 },
+    { scoreA: 25, scoreB: 0 },
+  ]);
+
+  const winB = createWalkoverResult(base, 'team-b', 15, { setsWon: 2, setPoints: 25 });
+  assert.equal(winB.scoreA, 0);
+  assert.equal(winB.scoreB, 25);
+  assert.equal(winB.winnerTeamId, 'team-b');
+  assert.equal(winB.loserTeamId, 'team-a');
+  assert.deepEqual(winB.sets, [
+    { scoreA: 0, scoreB: 25 },
+    { scoreA: 0, scoreB: 25 },
+  ]);
+
+  // Sem walkoverScore mantém comportamento legado (sem sets)
+  const legacy = createWalkoverResult(base, 'team-a', 15);
+  assert.equal(legacy.scoreA, 15);
+  assert.equal(legacy.scoreB, 0);
+  assert.equal(legacy.sets, undefined);
+});
+
+test('pontuacao 2x0 (3/0), 2x1 (2/1) e W.O. (3/0, 25x0 / 25x0) acumulam sets e averages corretamente', () => {
+  const g1 = game({
+    id: 'g1',
+    stage: 'group',
+    teamAId: 'a',
+    teamBId: 'b',
+    scoreA: 25,
+    scoreB: 20,
+    sets: [
+      { scoreA: 25, scoreB: 18 },
+      { scoreA: 25, scoreB: 20 },
+    ],
+    winnerTeamId: 'a',
+    loserTeamId: 'b',
+    status: 'finished',
+  });
+  const g2 = game({
+    id: 'g2',
+    stage: 'group',
+    teamAId: 'b',
+    teamBId: 'c',
+    scoreA: 15,
+    scoreB: 13,
+    sets: [
+      { scoreA: 25, scoreB: 20 },
+      { scoreA: 20, scoreB: 25 },
+      { scoreA: 15, scoreB: 13 },
+    ],
+    winnerTeamId: 'b',
+    loserTeamId: 'c',
+    status: 'finished',
+  });
+  const g3 = createWalkoverResult(
+    game({
+      id: 'g3',
+      stage: 'group',
+      teamAId: 'a',
+      teamBId: 'c',
+    }),
+    'a',
+    25,
+    { setsWon: 2, setPoints: 25 },
+  );
+
+  const standings = calculateTournamentStandings(
+    [g1, g2, g3],
+    ['a', 'b', 'c'],
+    { win: 3, loss: 0, win20: 3, loss02: 0, win21: 2, loss12: 1 },
+    [...cbvRules],
+  );
+
+  assert.deepEqual(
+    standings.map((s) => ({
+      teamId: s.teamId,
+      wins: s.wins,
+      losses: s.losses,
+      pts: s.classificationPoints,
+      setsWon: s.setsWon,
+      setsLost: s.setsLost,
+      setAverage: s.setAverage,
+      pointsFor: s.pointsFor,
+      pointsAgainst: s.pointsAgainst,
+      pointAverage: s.pointAverage,
+    })),
+    [
+      {
+        teamId: 'a',
+        wins: 2,
+        losses: 0,
+        pts: 6,
+        setsWon: 4,
+        setsLost: 0,
+        setAverage: Infinity,
+        pointsFor: 100,
+        pointsAgainst: 38,
+        pointAverage: 100 / 38,
+      },
+      {
+        teamId: 'b',
+        wins: 1,
+        losses: 1,
+        pts: 2,
+        setsWon: 2,
+        setsLost: 3,
+        setAverage: 2 / 3,
+        pointsFor: 98,
+        pointsAgainst: 108,
+        pointAverage: 98 / 108,
+      },
+      {
+        teamId: 'c',
+        wins: 0,
+        losses: 2,
+        pts: 1,
+        setsWon: 1,
+        setsLost: 4,
+        setAverage: 1 / 4,
+        pointsFor: 58,
+        pointsAgainst: 110,
+        pointAverage: 58 / 110,
+      },
+    ],
+  );
+
+  // Equipe sem jogos tem averages 0 (nao NaN nem Infinity)
+  const empty = calculateTournamentStandings([], ['x'], cbvPoints, [...cbvRules]);
+  assert.equal(empty[0].setAverage, 0);
+  assert.equal(empty[0].pointAverage, 0);
+});
+
+test('desempate CBV respeita ordem estrita V -> Pts -> SA -> PA -> CD e Infinity seguro', () => {
+  // 1) Vitorias antes de Pontos: A (2v de 2x1 = 4 pts) > B (1v de 2x0 + 2d de 1x2 = 5 pts)
+  const winsOverPts = calculateTournamentStandings(
+    [
+      game({
+        id: 'w1',
+        teamAId: 'a',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 20, scoreB: 25 },
+          { scoreA: 15, scoreB: 10 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+      game({
+        id: 'w2',
+        teamAId: 'a',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 20, scoreB: 25 },
+          { scoreA: 15, scoreB: 10 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+      game({
+        id: 'w3',
+        teamAId: 'b',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 18 },
+          { scoreA: 25, scoreB: 18 },
+        ],
+        winnerTeamId: 'b',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+      game({
+        id: 'w4',
+        teamAId: 'd',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 20, scoreB: 25 },
+          { scoreA: 15, scoreB: 10 },
+        ],
+        winnerTeamId: 'd',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+    ],
+    ['b', 'a', 'c', 'd'],
+    cbvPoints,
+    [...cbvRules],
+  );
+  assert.equal(winsOverPts[0].teamId, 'a'); // 2v, 4 pts
+  assert.equal(winsOverPts[0].tieBreakerReason, undefined);
+  assert.equal(winsOverPts[1].teamId, 'b'); // 1v, 5 pts
+  assert.equal(winsOverPts[1].tieBreakerReason, undefined);
+
+  // 2) Set Average com dois times invictos (Infinity vs Infinity) cai para Point Average sem NaN
+  const twoInfinite = calculateTournamentStandings(
+    [
+      game({
+        id: 'i1',
+        teamAId: 'a',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+      game({
+        id: 'i2',
+        teamAId: 'b',
+        teamBId: 'd',
+        sets: [
+          { scoreA: 25, scoreB: 10 },
+          { scoreA: 25, scoreB: 10 },
+        ],
+        winnerTeamId: 'b',
+        loserTeamId: 'd',
+        status: 'finished',
+      }),
+    ],
+    ['a', 'b', 'c', 'd'],
+    cbvPoints,
+    [...cbvRules],
+  );
+  assert.deepEqual(
+    twoInfinite.slice(0, 2).map((s) => s.teamId),
+    ['b', 'a'],
+  );
+  assert.equal(twoInfinite[0].setAverage, Infinity);
+  assert.equal(twoInfinite[1].setAverage, Infinity);
+  assert.equal(twoInfinite[1].tieBreakerReason, 'point average');
+
+  // 3) Pontos desempata V igual; Set Average desempata V+Pts iguais
+  const saTieBreak = calculateTournamentStandings(
+    [
+      game({
+        id: 'sa1',
+        teamAId: 'a',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+      game({
+        id: 'sa2',
+        teamAId: 'b',
+        teamBId: 'd',
+        sets: [
+          { scoreA: 25, scoreB: 15 },
+          { scoreA: 25, scoreB: 15 },
+        ],
+        winnerTeamId: 'b',
+        loserTeamId: 'd',
+        status: 'finished',
+      }),
+      game({
+        id: 'sa3',
+        teamAId: 'e',
+        teamBId: 'a',
+        sets: [
+          { scoreA: 25, scoreB: 15 },
+          { scoreA: 25, scoreB: 15 },
+        ],
+        winnerTeamId: 'e',
+        loserTeamId: 'a',
+        status: 'finished',
+      }),
+      game({
+        id: 'sa4',
+        teamAId: 'f',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 20, scoreB: 25 },
+          { scoreA: 15, scoreB: 10 },
+        ],
+        winnerTeamId: 'f',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+    ],
+    ['a', 'b', 'c', 'd', 'e', 'f'],
+    cbvPoints,
+    [...cbvRules],
+  );
+  // Todos com 1v: e (3pts, SA=inf), a (3pts, SA=1.0), b (4pts, SA=3/2=1.5) -> b primeiro (4pts)
+  // e (3pts) vs a (3pts) -> SA inf vs 1.0 -> 'set average'
+  const posB = saTieBreak.findIndex((s) => s.teamId === 'b');
+  const posE = saTieBreak.findIndex((s) => s.teamId === 'e');
+  const posA = saTieBreak.findIndex((s) => s.teamId === 'a');
+  assert.ok(posB < posE && posE < posA);
+  assert.equal(saTieBreak[posE].tieBreakerReason, 'pontos');
+  assert.equal(saTieBreak[posA].tieBreakerReason, 'set average');
+
+  // 4) Confronto direto (2 times empatados em V, Pts, SA e PA)
+  const h2hTwo = calculateTournamentStandings(
+    [
+      // a e b: 1v, 3pts, 2x2 sets (SA=1), 90/90 pts (PA=1). a venceu b no confronto direto.
+      game({
+        id: 'h2h-ab',
+        teamAId: 'a',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+      game({
+        id: 'h2h-bc',
+        teamAId: 'b',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'b',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+      game({
+        id: 'h2h-da',
+        teamAId: 'd',
+        teamBId: 'a',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'd',
+        loserTeamId: 'a',
+        status: 'finished',
+      }),
+      // d vence c tambem para ficar isolado em 1o (2v) e c em 4o (0v), deixando so a e b empatados
+      game({
+        id: 'h2h-dc',
+        teamAId: 'd',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'd',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+    ],
+    ['b', 'a', 'c', 'd'],
+    cbvPoints,
+    [...cbvRules],
+  );
+  assert.deepEqual(
+    h2hTwo.map((s) => s.teamId),
+    ['d', 'a', 'b', 'c'],
+  );
+  assert.equal(h2hTwo[2].tieBreakerReason, 'confronto direto');
+});
+
+test('empate triplo no confronto direto usa mini-tabela apenas entre os empatados', () => {
+  // Mini-tabela {a, b, c}:
+  // - c vence b 2x0 (50-20), perde p/ a 2x0 (40-50) => 90-70 (PA = 90/70)
+  // - a vence c 2x0 (50-40), perde p/ b 2x0 (40-50) => 90-90 (PA = 1.0)
+  // - b vence a 2x0 (50-40), perde p/ c 2x0 (20-50) => 70-90 (PA = 70/90)
+  // Jogos contra d (0-3) e e (3-0) igualam a, b e c no geral: V=2, Pts=6, sets 4-4 (SA=1), pontos 150-150 (PA=1).
+  const balancedTriple = calculateTournamentStandings(
+    [
+      game({
+        id: 'bt-cb',
+        teamAId: 'c',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 10 },
+          { scoreA: 25, scoreB: 10 },
+        ],
+        winnerTeamId: 'c',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-ac',
+        teamAId: 'a',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-ba',
+        teamAId: 'b',
+        teamBId: 'a',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'b',
+        loserTeamId: 'a',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-ad',
+        teamAId: 'a',
+        teamBId: 'd',
+        sets: [
+          { scoreA: 25, scoreB: 15 },
+          { scoreA: 25, scoreB: 15 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'd',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-ae',
+        teamAId: 'e',
+        teamBId: 'a',
+        sets: [
+          { scoreA: 15, scoreB: 5 },
+          { scoreA: 15, scoreB: 5 },
+        ],
+        winnerTeamId: 'e',
+        loserTeamId: 'a',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-bd',
+        teamAId: 'b',
+        teamBId: 'd',
+        sets: [
+          { scoreA: 25, scoreB: 5 },
+          { scoreA: 25, scoreB: 5 },
+        ],
+        winnerTeamId: 'b',
+        loserTeamId: 'd',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-be',
+        teamAId: 'e',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 15 },
+          { scoreA: 25, scoreB: 15 },
+        ],
+        winnerTeamId: 'e',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-cd',
+        teamAId: 'c',
+        teamBId: 'd',
+        sets: [
+          { scoreA: 25, scoreB: 15 },
+          { scoreA: 25, scoreB: 15 },
+        ],
+        winnerTeamId: 'c',
+        loserTeamId: 'd',
+        status: 'finished',
+      }),
+      game({
+        id: 'bt-ce',
+        teamAId: 'e',
+        teamBId: 'c',
+        sets: [
+          { scoreA: 25, scoreB: 5 },
+          { scoreA: 25, scoreB: 5 },
+        ],
+        winnerTeamId: 'e',
+        loserTeamId: 'c',
+        status: 'finished',
+      }),
+    ],
+    ['b', 'a', 'c', 'd', 'e'],
+    cbvPoints,
+    [...cbvRules],
+  );
+
+  // Sanity: a, b, c empatados no geral (2v, 6pts, SA=1, PA=1).
+  for (const id of ['c', 'a', 'b']) {
+    const row = balancedTriple.find((s) => s.teamId === id)!;
+    assert.equal(row.wins, 2);
+    assert.equal(row.classificationPoints, 6);
+    assert.equal(row.setAverage, 1);
+    assert.equal(row.pointAverage, 1);
+  }
+  assert.deepEqual(
+    balancedTriple.map((s) => s.teamId),
+    ['e', 'c', 'a', 'b', 'd'],
+  );
+  assert.equal(balancedTriple[2].tieBreakerReason, 'confronto direto');
+  assert.equal(balancedTriple[3].tieBreakerReason, 'confronto direto');
+});
+
+test('exclui stage reserve completamente e exclui semifinal/third_place/final da fase classificatoria mantendo podio', () => {
+  const standings = calculateTournamentStandings(
+    [
+      game({
+        id: 'g1',
+        stage: 'group',
+        teamAId: 'a',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'a',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+      game({
+        id: 'g2',
+        stage: 'group',
+        teamAId: 'c',
+        teamBId: 'd',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'c',
+        loserTeamId: 'd',
+        status: 'finished',
+      }),
+      // Amistoso na janela reserva: nao deve somar jogos, vitorias, sets ou pontos
+      game({
+        id: 'res',
+        stage: 'reserve',
+        teamAId: 'd',
+        teamBId: 'a',
+        sets: [
+          { scoreA: 25, scoreB: 5 },
+          { scoreA: 25, scoreB: 5 },
+        ],
+        winnerTeamId: 'd',
+        loserTeamId: 'a',
+        status: 'finished',
+      }),
+      // Disputa de 3o e final: nao somam pontos/sets da fase de grupos, mas definem podio 1o-4o
+      game({
+        id: 'third',
+        stage: 'third_place',
+        teamAId: 'd',
+        teamBId: 'b',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'd',
+        loserTeamId: 'b',
+        status: 'finished',
+      }),
+      game({
+        id: 'final',
+        stage: 'final',
+        teamAId: 'c',
+        teamBId: 'a',
+        sets: [
+          { scoreA: 25, scoreB: 20 },
+          { scoreA: 25, scoreB: 20 },
+        ],
+        winnerTeamId: 'c',
+        loserTeamId: 'a',
+        status: 'finished',
+      }),
+    ],
+    ['a', 'b', 'c', 'd'],
+    cbvPoints,
+    [...cbvRules],
+  );
+
+  // Podio vindo de final (c > a) e third_place (d > b)
+  assert.deepEqual(
+    standings.map((s) => [s.position, s.teamId]),
+    [
+      [1, 'c'],
+      [2, 'a'],
+      [3, 'd'],
+      [4, 'b'],
+    ],
+  );
+  // Estatisticas acumuladas refletem SOMENTE stage === 'group' (1 jogo por equipe)
+  for (const row of standings) {
+    assert.equal(row.gamesPlayed, 1, `team ${row.teamId} should only count group games`);
+    assert.equal(row.pointsFor + row.pointsAgainst, 90);
+  }
+});

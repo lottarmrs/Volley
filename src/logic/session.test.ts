@@ -95,6 +95,92 @@ test('evaluateMatchState - setTargets vazio ou invalido nao fecha set', () => {
   assert.equal(invalid.setClosed, false);
 });
 
+const leagueRules = { setTargets: [25, 25, 15], tieBreakMethod: 'direct_3' };
+
+test('evaluateMatchState - 25/25/15 direct_3 nos sets 1 e 2', () => {
+  // Set 1: 25x23 fecha o set; 25x24 continua; 27x24, 27x25 e 27x26 fecham.
+  const s1Win = evaluateMatchState([], 25, 23, leagueRules);
+  assert.equal(s1Win.setClosed, true);
+  assert.equal(s1Win.matchWinner, null);
+  assert.deepEqual(s1Win.sets, [{ scoreA: 25, scoreB: 23 }]);
+  assert.equal(s1Win.scoreA, 0);
+  assert.equal(s1Win.scoreB, 0);
+
+  const s1Continue = evaluateMatchState([], 25, 24, leagueRules);
+  assert.equal(s1Continue.setClosed, false);
+  assert.equal(s1Continue.matchWinner, null);
+  assert.deepEqual(s1Continue.sets, []);
+  assert.equal(s1Continue.scoreA, 25);
+  assert.equal(s1Continue.scoreB, 24);
+
+  for (const scoreB of [24, 25, 26]) {
+    const s1Cap = evaluateMatchState([], 27, scoreB, leagueRules);
+    assert.equal(s1Cap.setClosed, true, `27x${scoreB} should close set 1`);
+    assert.equal(s1Cap.matchWinner, null);
+    assert.deepEqual(s1Cap.sets, [{ scoreA: 27, scoreB }]);
+  }
+
+  // Set 2 (1-0): 25x24 continua; 27x24, 27x25 e 27x26 fecham e encerram 2-0 sem entrar no set 3.
+  const oneZero = [{ scoreA: 25, scoreB: 20 }];
+  const s2Continue = evaluateMatchState(oneZero, 25, 24, leagueRules);
+  assert.equal(s2Continue.setClosed, false);
+  assert.equal(s2Continue.matchWinner, null);
+  assert.equal(s2Continue.sets.length, 1);
+
+  for (const scoreB of [24, 25, 26]) {
+    const s2Cap = evaluateMatchState(oneZero, 27, scoreB, leagueRules);
+    assert.equal(s2Cap.setClosed, true, `27x${scoreB} should close set 2`);
+    assert.equal(s2Cap.matchWinner, 'A');
+    assert.equal(s2Cap.sets.length, 2);
+  }
+
+  // Set 2 (0-1): 25x23 fecha e leva para o tie-break (1-1).
+  const s2TieBreak = evaluateMatchState([{ scoreA: 20, scoreB: 25 }], 25, 23, leagueRules);
+  assert.equal(s2TieBreak.setClosed, true);
+  assert.equal(s2TieBreak.matchWinner, null);
+  assert.equal(s2TieBreak.sets.length, 2);
+  assert.equal(s2TieBreak.scoreA, 0);
+  assert.equal(s2TieBreak.scoreB, 0);
+});
+
+test('evaluateMatchState - 25/25/15 direct_3 no tie-break (set 3)', () => {
+  const oneOne = [
+    { scoreA: 25, scoreB: 20 },
+    { scoreA: 20, scoreB: 25 },
+  ];
+
+  const tbWin = evaluateMatchState(oneOne, 15, 13, leagueRules);
+  assert.equal(tbWin.setClosed, true);
+  assert.equal(tbWin.matchWinner, 'A');
+  assert.equal(tbWin.sets.length, 3);
+
+  const tbContinue = evaluateMatchState(oneOne, 15, 14, leagueRules);
+  assert.equal(tbContinue.setClosed, false);
+  assert.equal(tbContinue.matchWinner, null);
+  assert.equal(tbContinue.sets.length, 2);
+  assert.equal(tbContinue.scoreA, 15);
+  assert.equal(tbContinue.scoreB, 14);
+
+  for (const scoreB of [14, 15, 16]) {
+    const tbCap = evaluateMatchState(oneOne, 17, scoreB, leagueRules);
+    assert.equal(tbCap.setClosed, true, `17x${scoreB} should close set 3`);
+    assert.equal(tbCap.matchWinner, 'A');
+    assert.equal(tbCap.sets.length, 3);
+  }
+});
+
+test('evaluateMatchState - 2-0 encerra imediatamente apos o set 2 sem entrar no set 3', () => {
+  const r = evaluateMatchState([{ scoreA: 25, scoreB: 21 }], 25, 23, leagueRules);
+  assert.equal(r.setClosed, true);
+  assert.equal(r.matchWinner, 'A');
+  assert.deepEqual(r.sets, [
+    { scoreA: 25, scoreB: 21 },
+    { scoreA: 25, scoreB: 23 },
+  ]);
+  assert.equal(r.scoreA, 25);
+  assert.equal(r.scoreB, 23);
+});
+
 test('rotateTeams - winner stays', () => {
   const input = {
     courtTeams: ['team-a', 'team-b'] as [string, string],

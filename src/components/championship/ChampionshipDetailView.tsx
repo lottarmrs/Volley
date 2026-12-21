@@ -23,10 +23,41 @@ import {
   getRoundPlayStatus,
   getSeasonStandings,
   getSeasonAwards,
+  resolveChampionshipPlayoffs,
 } from '../../application/championshipUseCases';
+import { getWeekByeTeamIds } from '../../logic/championshipSchedule';
 import { calculateRecentForm } from '../../application/championshipGovernanceUseCases';
 import { VolleyballCourtLineup } from './VolleyballCourtLineup';
 import type { ChampionshipRequest, ChampionshipRound, ChampionshipTeam } from '../../types';
+
+function formatAverage(value: number): string {
+  return value === Infinity ? '∞' : value.toFixed(2);
+}
+
+function formatSlotTime(scheduledDate?: string): string {
+  if (!scheduledDate) return '';
+  const match = scheduledDate.match(/T(\d{2}):(\d{2})/);
+  if (match) return `${match[1]}h${match[2]}`;
+  const parsed = new Date(scheduledDate);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const hh = String(parsed.getHours()).padStart(2, '0');
+  const mm = String(parsed.getMinutes()).padStart(2, '0');
+  return `${hh}h${mm}`;
+}
+
+function toDateTimeLocalValue(scheduledDate: string): string {
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(scheduledDate)) {
+    return scheduledDate.slice(0, 16);
+  }
+  const parsed = new Date(scheduledDate);
+  if (Number.isNaN(parsed.getTime())) return '';
+  const year = parsed.getFullYear();
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const hours = String(parsed.getHours()).padStart(2, '0');
+  const minutes = String(parsed.getMinutes()).padStart(2, '0');
+  return `${year}-${month}-${day}T${hours}:${minutes}`;
+}
 
 export function ChampionshipDetailView({ championshipId }: { championshipId?: string }) {
   const navigate = useNavigate();
@@ -37,6 +68,8 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
     sess,
     auth,
     materializeChampionshipRound,
+    recordChampionshipRoundWalkover,
+    syncChampionshipPlayoffs,
     openChampionshipRoundSession,
     deleteChampionshipAggregate,
   } = useShell();
@@ -51,10 +84,15 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
   const [pedidoTimeId, setPedidoTimeId] = useState('');
   const [erroGovernanca, setErroGovernanca] = useState<string | null>(null);
   const [erroRodada, setErroRodada] = useState<string | null>(null);
+  const [feedbackRodada, setFeedbackRodada] = useState<string | null>(null);
   const [erroExclusao, setErroExclusao] = useState<string | null>(null);
   const [savingLineup, setSavingLineup] = useState(false);
   const [lineupError, setLineupError] = useState<string | null>(null);
   const [processandoGovernanca, setProcessandoGovernanca] = useState(false);
+  const [walkoverRoundId, setWalkoverRoundId] = useState<string | null>(null);
+  const [walkoverWinnerId, setWalkoverWinnerId] = useState('');
+  const [savingWalkover, setSavingWalkover] = useState(false);
+  const [syncingPlayoffs, setSyncingPlayoffs] = useState(false);
 
   const championship = championships.championships.find((c) => c.id === championshipId);
   const handleRealtimeChange = useCallback(() => {
@@ -70,7 +108,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
     () =>
       championships.championshipRounds
         .filter((r) => r.championshipId === championshipId)
-        .sort((a, b) => a.round - b.round),
+        .sort((a, b) => a.round - b.round || (a.slotIndex ?? 1) - (b.slotIndex ?? 1)),
     [championships.championshipRounds, championshipId],
   );
 
@@ -123,10 +161,22 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
       championshipTeams: teams,
       championshipTeamIds: teams.map((t) => t.id),
       classificationPoints: championship.classificationPoints,
+      standingsRules: championship.regulation?.standingsRules,
       sessionTeams: sess?.teams || [],
       games: sess?.games || [],
     });
   }, [championship, teams, sess?.teams, sess?.games]);
+
+  const playoffResolution = useMemo(() => {
+    if (!championship) return null;
+    return resolveChampionshipPlayoffs({
+      championship,
+      teams,
+      rounds,
+      sessionTeams: sess?.teams || [],
+      games: sess?.games || [],
+    });
+  }, [championship, teams, rounds, sess?.teams, sess?.games]);
 
   // Awards
   const awards = useMemo(() => {
@@ -139,6 +189,7 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
       championship.classificationPoints,
       sess?.games || [],
       teams,
+      championship.regulation?.standingsRules,
     );
   }, [championship, teams, sess?.pointEvents, sess?.teams, sess?.games, play?.players]);
 
@@ -196,8 +247,30 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
       : !podeAdministrar && isOnline && requestableTeams.length === 1
         ? requestableTeams[0].id
         : '';
+  const hasSetRegulation =
+    Boolean(championship.regulation?.setTargets && championship.regulation.setTargets.length > 1) ||
+    Boolean(championship.regulation?.standingsRules?.includes('setAverage'));
+  const hasWeeklySchedule = Boolean(championship.regulation?.gamesPerWeek);
+  const walkoverPoints = championship.regulation?.walkoverScore?.setPoints ?? 25;
+  const hasGroupMatchInWeek = currentRoundMatches.some((r) => !r.stage || r.stage === 'group');
+  const byeTeamIds = hasGroupMatchInWeek
+    ? getWeekByeTeamIds(
+        teams.map((t) => t.id),
+        currentRoundMatches,
+      )
+    : [];
+  const byeTeamNames = byeTeamIds
+    .map((id) => teams.find((t) => t.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+  const hasOpenPlayoffRounds = rounds.some(
+    (r) => !r.skipped && !r.sessionId && (r.stage === 'third_place' || r.stage === 'final'),
+  );
+  const openReserveSlot = rounds.find((r) => r.stage === 'reserve' && !r.skipped && !r.sessionId);
+
   const rodadasRemarcaveis = rounds.filter((r) => {
-    if (r.sessionId) return false;
+    if (r.sessionId || r.skipped || !r.teamAId || !r.teamBId || r.stage === 'reserve') {
+      return false;
+    }
     if (effectivePedidoTimeId) {
       return r.teamAId === effectivePedidoTimeId || r.teamBId === effectivePedidoTimeId;
     }
@@ -289,14 +362,56 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
   // O shell abre a sessao ao vivo; aqui so resta mostrar a recusa, que antes era engolida.
   const handleMaterializeRound = async (round: ChampionshipRound) => {
     setErroRodada(null);
+    setFeedbackRodada(null);
     const result = await materializeChampionshipRound(round.id);
     if (result.ok === false) setErroRodada(result.error.message);
   };
 
   const handleOpenRoundSession = (round: ChampionshipRound) => {
     setErroRodada(null);
+    setFeedbackRodada(null);
     const result = openChampionshipRoundSession(round.id);
     if (result.ok === false) setErroRodada(result.error.message);
+  };
+
+  const handleSyncPlayoffs = async () => {
+    if (syncingPlayoffs) return;
+    setErroRodada(null);
+    setFeedbackRodada(null);
+    setSyncingPlayoffs(true);
+    try {
+      const result = await syncChampionshipPlayoffs(championship.id);
+      if (!result.ok) {
+        setErroRodada(result.error.message);
+        return;
+      }
+      setFeedbackRodada(
+        result.value.updated
+          ? 'Confrontos da fase final atualizados.'
+          : 'Os confrontos da fase final já estão atualizados.',
+      );
+    } finally {
+      setSyncingPlayoffs(false);
+    }
+  };
+
+  const handleConfirmWalkover = async (roundId: string) => {
+    if (savingWalkover || !walkoverWinnerId) return;
+    setErroRodada(null);
+    setFeedbackRodada(null);
+    setSavingWalkover(true);
+    try {
+      const result = await recordChampionshipRoundWalkover(roundId, walkoverWinnerId);
+      if (!result.ok) {
+        setErroRodada(result.error.message);
+        return;
+      }
+      setWalkoverRoundId(null);
+      setWalkoverWinnerId('');
+      setFeedbackRodada('W.O. registrado na liga.');
+    } finally {
+      setSavingWalkover(false);
+    }
   };
 
   return (
@@ -399,68 +514,160 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
         <div className="space-y-4">
           <div className="overflow-x-auto rounded-box border border-base-300 bg-base-100 shadow">
             <table className="table table-zebra table-compact w-full text-xs">
-              <thead className="bg-base-200 uppercase font-black">
-                <tr>
-                  <th className="w-8">#</th>
-                  <th>Equipe</th>
-                  <th className="text-center font-black text-primary">P</th>
-                  <th className="text-center">J</th>
-                  <th className="text-center">V</th>
-                  <th className="text-center">D</th>
-                  <th className="text-center">SP</th>
-                  <th className="text-center">PP</th>
-                  <th className="text-center">PC</th>
-                  <th className="text-center font-bold">Aproveit.</th>
-                  <th className="text-center">Ult. Jogos</th>
-                </tr>
-              </thead>
-              <tbody>
-                {standings.map((st, idx) => {
-                  const team = teams.find((t) => t.id === st.teamId);
-                  const played = st.wins + st.losses;
-                  const aproveitamento = played > 0 ? ((st.wins / played) * 100).toFixed(0) : '0';
-                  const recentForm = calculateRecentForm(st.teamId, sess?.games || []);
-
-                  return (
-                    <tr key={st.teamId} className="hover">
-                      <td className="text-center font-bold font-mono">{idx + 1}º</td>
-                      <td className="font-bold flex items-center gap-2">
-                        <Shield className="w-3.5 h-3.5 text-primary" />
-                        <span>{team?.name || 'Equipe'}</span>
-                      </td>
-                      <td className="text-center font-black font-mono text-primary text-sm">
-                        {st.classificationPoints}
-                      </td>
-                      <td className="text-center font-semibold font-mono">{played}</td>
-                      <td className="text-center font-mono text-success font-bold">{st.wins}</td>
-                      <td className="text-center font-mono text-error font-bold">{st.losses}</td>
-                      <td className="text-center font-bold font-mono">
-                        {st.pointDifference > 0 ? `+${st.pointDifference}` : st.pointDifference}
-                      </td>
-                      <td className="text-center font-mono">{st.pointsFor}</td>
-                      <td className="text-center font-mono">{st.pointsAgainst}</td>
-                      <td className="text-center font-black font-mono">{aproveitamento}%</td>
-                      <td className="text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          {recentForm.length === 0 && (
-                            <span className="text-base-content/40">-</span>
-                          )}
-                          {recentForm.map((f, i) => (
-                            <span
-                              key={i}
-                              className={`badge badge-xs font-black uppercase ${
-                                f === 'v' ? 'badge-success' : 'badge-error'
-                              }`}
-                            >
-                              {f}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
+              {hasSetRegulation ? (
+                <>
+                  <thead className="bg-base-200 uppercase font-black">
+                    <tr>
+                      <th className="w-8">#</th>
+                      <th>Equipe</th>
+                      <th className="text-center">J</th>
+                      <th className="text-center">V</th>
+                      <th className="text-center">D</th>
+                      <th className="text-center font-black text-primary">Pts</th>
+                      <th className="text-center">Sets (SP/SC)</th>
+                      <th className="text-center">SA</th>
+                      <th className="text-center">Pontos (PP/PC)</th>
+                      <th className="text-center">PA</th>
+                      <th className="text-center">Ult. Jogos</th>
                     </tr>
-                  );
-                })}
-              </tbody>
+                  </thead>
+                  <tbody>
+                    {standings.map((st, idx) => {
+                      const team = teams.find((t) => t.id === st.teamId);
+                      const recentForm = calculateRecentForm(st.teamId, sess?.games || []);
+
+                      return (
+                        <tr key={st.teamId} className="hover">
+                          <td className="text-center font-bold font-mono">{idx + 1}º</td>
+                          <td className="font-bold">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Shield className="w-3.5 h-3.5 text-primary shrink-0" />
+                              <span>{team?.name || 'Equipe'}</span>
+                              {st.tieBreakerReason && (
+                                <span
+                                  className="badge badge-ghost badge-xs font-normal"
+                                  title={`Critério de desempate: ${st.tieBreakerReason}`}
+                                >
+                                  {st.tieBreakerReason}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="text-center font-semibold font-mono">{st.gamesPlayed}</td>
+                          <td className="text-center font-mono text-success font-bold">
+                            {st.wins}
+                          </td>
+                          <td className="text-center font-mono text-error font-bold">
+                            {st.losses}
+                          </td>
+                          <td className="text-center font-black font-mono text-primary text-sm">
+                            {st.classificationPoints}
+                          </td>
+                          <td className="text-center font-mono">
+                            {st.setsWon}/{st.setsLost}
+                          </td>
+                          <td className="text-center font-bold font-mono">
+                            {formatAverage(st.setAverage)}
+                          </td>
+                          <td className="text-center font-mono">
+                            {st.pointsFor}/{st.pointsAgainst}
+                          </td>
+                          <td className="text-center font-bold font-mono">
+                            {formatAverage(st.pointAverage)}
+                          </td>
+                          <td className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              {recentForm.length === 0 && (
+                                <span className="text-base-content/40">-</span>
+                              )}
+                              {recentForm.map((f, i) => (
+                                <span
+                                  key={i}
+                                  className={`badge badge-xs font-black uppercase ${
+                                    f === 'v' ? 'badge-success' : 'badge-error'
+                                  }`}
+                                >
+                                  {f}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </>
+              ) : (
+                <>
+                  <thead className="bg-base-200 uppercase font-black">
+                    <tr>
+                      <th className="w-8">#</th>
+                      <th>Equipe</th>
+                      <th className="text-center font-black text-primary">P</th>
+                      <th className="text-center">J</th>
+                      <th className="text-center">V</th>
+                      <th className="text-center">D</th>
+                      <th className="text-center">SP</th>
+                      <th className="text-center">PP</th>
+                      <th className="text-center">PC</th>
+                      <th className="text-center font-bold">Aproveit.</th>
+                      <th className="text-center">Ult. Jogos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {standings.map((st, idx) => {
+                      const team = teams.find((t) => t.id === st.teamId);
+                      const played = st.wins + st.losses;
+                      const aproveitamento =
+                        played > 0 ? ((st.wins / played) * 100).toFixed(0) : '0';
+                      const recentForm = calculateRecentForm(st.teamId, sess?.games || []);
+
+                      return (
+                        <tr key={st.teamId} className="hover">
+                          <td className="text-center font-bold font-mono">{idx + 1}º</td>
+                          <td className="font-bold flex items-center gap-2">
+                            <Shield className="w-3.5 h-3.5 text-primary" />
+                            <span>{team?.name || 'Equipe'}</span>
+                          </td>
+                          <td className="text-center font-black font-mono text-primary text-sm">
+                            {st.classificationPoints}
+                          </td>
+                          <td className="text-center font-semibold font-mono">{played}</td>
+                          <td className="text-center font-mono text-success font-bold">
+                            {st.wins}
+                          </td>
+                          <td className="text-center font-mono text-error font-bold">
+                            {st.losses}
+                          </td>
+                          <td className="text-center font-bold font-mono">
+                            {st.pointDifference > 0 ? `+${st.pointDifference}` : st.pointDifference}
+                          </td>
+                          <td className="text-center font-mono">{st.pointsFor}</td>
+                          <td className="text-center font-mono">{st.pointsAgainst}</td>
+                          <td className="text-center font-black font-mono">{aproveitamento}%</td>
+                          <td className="text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              {recentForm.length === 0 && (
+                                <span className="text-base-content/40">-</span>
+                              )}
+                              {recentForm.map((f, i) => (
+                                <span
+                                  key={i}
+                                  className={`badge badge-xs font-black uppercase ${
+                                    f === 'v' ? 'badge-success' : 'badge-error'
+                                  }`}
+                                >
+                                  {f}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </>
+              )}
             </table>
           </div>
         </div>
@@ -477,10 +684,13 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
               disabled={selectedRoundIndex === 0}
               onClick={() => setSelectedRoundIndex((prev) => Math.max(0, prev - 1))}
             >
-              <ChevronLeft className="w-4 h-4" /> Rodada Anterior
+              <ChevronLeft className="w-4 h-4" />{' '}
+              {hasWeeklySchedule ? 'Semana Anterior' : 'Rodada Anterior'}
             </button>
-            <span className="font-black text-sm uppercase tracking-wider text-base-content font-mono">
-              {currentRoundNumber}ª RODADA DE {roundNumbers.length}
+            <span className="font-black text-sm uppercase tracking-wider text-base-content font-mono text-center">
+              {hasWeeklySchedule
+                ? `Semana ${currentRoundNumber} de ${roundNumbers.length}`
+                : `${currentRoundNumber}ª RODADA DE ${roundNumbers.length}`}
             </span>
             <button
               type="button"
@@ -490,14 +700,51 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
                 setSelectedRoundIndex((prev) => Math.min(roundNumbers.length - 1, prev + 1))
               }
             >
-              Próxima Rodada <ChevronRight className="w-4 h-4" />
+              {hasWeeklySchedule ? 'Próxima Semana' : 'Próxima Rodada'}{' '}
+              <ChevronRight className="w-4 h-4" />
             </button>
           </div>
+
+          {(byeTeamNames.length > 0 || (canManageRounds && hasOpenPlayoffRounds)) && (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {byeTeamNames.length > 0 ? (
+                <span className="badge badge-ghost badge-md text-xs font-medium">
+                  Folga nesta semana: {byeTeamNames.join(', ')}
+                </span>
+              ) : (
+                <span />
+              )}
+
+              {canManageRounds && hasOpenPlayoffRounds && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {!playoffResolution && (
+                    <span className="text-xs text-base-content/60">
+                      Conclua a fase classificatória para definir os confrontos.
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-primary min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider"
+                    disabled={syncingPlayoffs || !playoffResolution}
+                    onClick={() => void handleSyncPlayoffs()}
+                  >
+                    {syncingPlayoffs ? 'Atualizando...' : 'Atualizar confrontos da final'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {erroRodada && (
             <div role="alert" className="alert alert-error alert-soft text-sm">
               <AlertCircle className="w-4 h-4" />
               <span>{erroRodada}</span>
+            </div>
+          )}
+
+          {feedbackRodada && (
+            <div role="status" className="alert alert-success alert-soft text-sm">
+              <span>{feedbackRodada}</span>
             </div>
           )}
 
@@ -507,6 +754,17 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
               const teamA = teams.find((t) => t.id === match.teamAId);
               const teamB = teams.find((t) => t.id === match.teamBId);
               const playStatus = getRoundPlayStatus(match, sess?.sessions || []);
+              const slotTime = formatSlotTime(match.scheduledDate);
+              const isReserve = match.stage === 'reserve';
+              const isPlayoff = match.stage === 'third_place' || match.stage === 'final';
+              const hasTeamsAssigned = Boolean(match.teamAId && match.teamBId);
+              const canRecordWalkover =
+                canManageRounds &&
+                !match.sessionId &&
+                !match.skipped &&
+                hasTeamsAssigned &&
+                !isReserve;
+              const isWalkoverOpen = walkoverRoundId === match.id;
               let dateStr = 'Data não definida';
               if (match.scheduledDate) {
                 try {
@@ -516,8 +774,6 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
                       weekday: 'short',
                       day: '2-digit',
                       month: '2-digit',
-                      hour: '2-digit',
-                      minute: '2-digit',
                     });
                   }
                 } catch {
@@ -527,54 +783,180 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
 
               return (
                 <div key={match.id} className="card card-border bg-base-200 p-4 space-y-3">
-                  <div className="flex items-center justify-between text-xs text-base-content/60">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-accent" /> {dateStr}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-base-content/60">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-accent" />
+                      <span>{dateStr}</span>
+                      {slotTime && (
+                        <span className="badge badge-neutral badge-xs font-mono font-bold">
+                          {slotTime}
+                        </span>
+                      )}
                     </span>
-                    {playStatus === 'played' ? (
-                      <span className="badge badge-success badge-sm font-bold uppercase">
-                        Realizado
-                      </span>
-                    ) : playStatus === 'in_progress' ? (
-                      <span className="badge badge-info badge-sm font-bold uppercase">
-                        Em andamento
-                      </span>
-                    ) : (
-                      <span className="badge badge-warning badge-sm font-bold uppercase">
-                        Agendado
-                      </span>
-                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {isReserve && (
+                        <span className="badge badge-accent badge-sm font-bold uppercase">
+                          Janela reserva
+                        </span>
+                      )}
+                      {match.skipped ? (
+                        <span className="badge badge-ghost badge-sm font-bold uppercase">
+                          {isReserve ? 'Ocupada por remarcação' : 'Pulada'}
+                        </span>
+                      ) : isPlayoff && !hasTeamsAssigned ? (
+                        <span className="badge badge-warning badge-sm font-bold uppercase">
+                          Aguardando fase classificatória
+                        </span>
+                      ) : playStatus === 'played' ? (
+                        <span className="badge badge-success badge-sm font-bold uppercase">
+                          Realizado
+                        </span>
+                      ) : playStatus === 'in_progress' ? (
+                        <span className="badge badge-info badge-sm font-bold uppercase">
+                          Em andamento
+                        </span>
+                      ) : (
+                        <span className="badge badge-warning badge-sm font-bold uppercase">
+                          Agendado
+                        </span>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between py-2 border-y border-base-300">
-                    <span className="font-black text-sm w-5/12 truncate text-base-content">
-                      {teamA?.name}
-                    </span>
-                    <span className="badge badge-ghost font-black text-xs">VS</span>
-                    <span className="font-black text-sm w-5/12 truncate text-right text-base-content">
-                      {teamB?.name}
-                    </span>
-                  </div>
+                  {isPlayoff && (
+                    <div className="text-xs font-black uppercase tracking-wider text-primary">
+                      {match.label ||
+                        (match.stage === 'third_place' ? 'Disputa de 3º Lugar' : 'Grande Final')}
+                    </div>
+                  )}
 
-                  <div className="flex items-center justify-end gap-2">
-                    {!canManageRounds ? null : match.sessionId ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider shadow-md shadow-primary/20"
-                        onClick={() => handleOpenRoundSession(match)}
-                      >
-                        Ver pelada
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-success min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider gap-1.5 shadow-md shadow-success/20"
-                        onClick={() => handleMaterializeRound(match)}
-                      >
-                        <Play className="w-4 h-4 fill-current" /> Jogar esta partida
-                      </button>
-                    )}
-                  </div>
+                  {isReserve ? (
+                    <div className="space-y-1 border-y border-base-300 py-3">
+                      <p className="font-black text-sm text-base-content">
+                        {match.label || 'Janela reserva / Jogo das Estrelas'}
+                      </p>
+                      {hasTeamsAssigned && (
+                        <p className="text-xs font-bold text-base-content/80">
+                          {teamA?.name} VS {teamB?.name}
+                        </p>
+                      )}
+                      <p className="text-xs text-base-content/60">
+                        Não conta pontos na tabela da liga
+                      </p>
+                    </div>
+                  ) : isPlayoff && !hasTeamsAssigned ? (
+                    <div className="flex items-center justify-between py-2 border-y border-base-300 text-sm">
+                      <span className="font-black w-5/12 truncate text-base-content/80">
+                        {match.seedA}º colocado
+                      </span>
+                      <span className="badge badge-ghost font-black text-xs">VS</span>
+                      <span className="font-black w-5/12 truncate text-right text-base-content/80">
+                        {match.seedB}º colocado
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between py-2 border-y border-base-300">
+                      <span className="font-black text-sm w-5/12 truncate text-base-content">
+                        {teamA?.name}
+                      </span>
+                      <span className="badge badge-ghost font-black text-xs">VS</span>
+                      <span className="font-black text-sm w-5/12 truncate text-right text-base-content">
+                        {teamB?.name}
+                      </span>
+                    </div>
+                  )}
+
+                  {canManageRounds && hasTeamsAssigned && !match.skipped && (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      {match.sessionId ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider shadow-md shadow-primary/20"
+                          onClick={() => handleOpenRoundSession(match)}
+                        >
+                          Ver pelada
+                        </button>
+                      ) : (
+                        <>
+                          {canRecordWalkover && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-warning min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider"
+                              onClick={() => {
+                                setErroRodada(null);
+                                setFeedbackRodada(null);
+                                setWalkoverRoundId(isWalkoverOpen ? null : match.id);
+                                setWalkoverWinnerId('');
+                              }}
+                            >
+                              Registrar W.O.
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn btn-success min-h-[44px] px-4 text-xs font-bold uppercase tracking-wider gap-1.5 shadow-md shadow-success/20"
+                            onClick={() => handleMaterializeRound(match)}
+                          >
+                            <Play className="w-4 h-4 fill-current" /> Jogar esta partida
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {isWalkoverOpen && canRecordWalkover && teamA && teamB && (
+                    <div className="rounded-lg border border-warning/40 bg-base-100 p-3 space-y-3">
+                      <p className="text-xs font-bold text-base-content">
+                        Selecione a equipe vencedora por W.O.:
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={walkoverWinnerId === teamA.id}
+                          onClick={() => setWalkoverWinnerId(teamA.id)}
+                          className={`btn min-h-[44px] text-xs font-bold ${
+                            walkoverWinnerId === teamA.id ? 'btn-warning' : 'btn-outline'
+                          }`}
+                        >
+                          {teamA.name}
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={walkoverWinnerId === teamB.id}
+                          onClick={() => setWalkoverWinnerId(teamB.id)}
+                          className={`btn min-h-[44px] text-xs font-bold ${
+                            walkoverWinnerId === teamB.id ? 'btn-warning' : 'btn-outline'
+                          }`}
+                        >
+                          {teamB.name}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        <button
+                          type="button"
+                          className="btn btn-ghost min-h-[44px] px-4 text-xs font-bold"
+                          disabled={savingWalkover}
+                          onClick={() => {
+                            setWalkoverRoundId(null);
+                            setWalkoverWinnerId('');
+                          }}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-warning min-h-[44px] px-4 text-xs font-black uppercase"
+                          disabled={!walkoverWinnerId || savingWalkover}
+                          onClick={() => void handleConfirmWalkover(match.id)}
+                        >
+                          {hasSetRegulation
+                            ? `Confirmar W.O. (2×0 · ${walkoverPoints}×0 / ${walkoverPoints}×0)`
+                            : 'Confirmar W.O.'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -708,15 +1090,28 @@ export function ChampionshipDetailView({ championshipId }: { championshipId?: st
                   </select>
                 </label>
 
-                <label className="form-control">
-                  <span className="label text-xs font-bold uppercase">Nova data</span>
-                  <input
-                    type="datetime-local"
-                    className="input input-bordered min-h-[44px]"
-                    value={pedidoData}
-                    onChange={(e) => setPedidoData(e.target.value)}
-                  />
-                </label>
+                <div className="space-y-2">
+                  <label className="form-control">
+                    <span className="label text-xs font-bold uppercase">Nova data</span>
+                    <input
+                      type="datetime-local"
+                      className="input input-bordered min-h-[44px]"
+                      value={pedidoData}
+                      onChange={(e) => setPedidoData(e.target.value)}
+                    />
+                  </label>
+                  {openReserveSlot && (
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-accent min-h-[44px] w-full text-xs font-bold"
+                      onClick={() =>
+                        setPedidoData(toDateTimeLocalValue(openReserveSlot.scheduledDate))
+                      }
+                    >
+                      Usar janela reserva da Semana {openReserveSlot.round}
+                    </button>
+                  )}
+                </div>
               </div>
 
               {rodadasRemarcaveis.length === 0 ? (

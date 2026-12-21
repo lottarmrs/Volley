@@ -4,23 +4,41 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrowserRouter } from 'react-router';
 import { ChampionshipDetailView } from './ChampionshipDetailView';
 
-const { spies, acesso, sessaoMock, authMock, ligaOnlineMock, realtimeSpy } = vi.hoisted(() => ({
-  acesso: { canEditRules: true },
-  sessaoMock: { allowed: false },
-  authMock: { userId: 'u-admin', playerId: 'p-admin' },
-  ligaOnlineMock: { online: true },
-  realtimeSpy: vi.fn(),
-  spies: {
-    refresh: vi.fn(async () => undefined),
-    createRequestOnline: vi.fn(async () => ({ ok: true, value: undefined })),
-    respondRequestOnline: vi.fn(async () => ({ ok: true, value: undefined })),
-    decideRequestOnline: vi.fn(async () => ({ ok: true, value: undefined })),
-    setTeamCourtPositions: vi.fn(async () => ({ ok: true, value: undefined })),
-    deleteChampionshipOnline: vi.fn(async () => ({ ok: true, value: undefined })),
-    materializeChampionshipRound: vi.fn(async () => ({ ok: true, value: { sessionId: 's-new' } })),
-    openChampionshipRoundSession: vi.fn(() => ({ ok: true, value: undefined })),
-  },
-}));
+const { spies, acesso, sessaoMock, authMock, ligaOnlineMock, realtimeSpy, fixture } = vi.hoisted(
+  () => ({
+    acesso: { canEditRules: true },
+    sessaoMock: { allowed: false },
+    authMock: { userId: 'u-admin', playerId: 'p-admin' },
+    ligaOnlineMock: { online: true },
+    realtimeSpy: vi.fn(),
+    fixture: {
+      championshipPatch: {} as Record<string, unknown>,
+      roundsOverride: null as Record<string, unknown>[] | null,
+      teamsOverride: null as Record<string, unknown>[] | null,
+      sessionTeams: [] as Record<string, unknown>[],
+      games: [] as Record<string, unknown>[],
+      sessions: null as Record<string, unknown>[] | null,
+    },
+    spies: {
+      refresh: vi.fn(async () => undefined),
+      createRequestOnline: vi.fn(async () => ({ ok: true, value: undefined })),
+      respondRequestOnline: vi.fn(async () => ({ ok: true, value: undefined })),
+      decideRequestOnline: vi.fn(async () => ({ ok: true, value: undefined })),
+      setTeamCourtPositions: vi.fn(async () => ({ ok: true, value: undefined })),
+      deleteChampionshipOnline: vi.fn(async () => ({ ok: true, value: undefined })),
+      materializeChampionshipRound: vi.fn(async () => ({
+        ok: true,
+        value: { sessionId: 's-new' },
+      })),
+      recordChampionshipRoundWalkover: vi.fn(async () => ({
+        ok: true,
+        value: { sessionId: 's-wo' },
+      })),
+      syncChampionshipPlayoffs: vi.fn(async () => ({ ok: true, value: { updated: true } })),
+      openChampionshipRoundSession: vi.fn(() => ({ ok: true, value: undefined })),
+    },
+  }),
+);
 
 vi.mock('../../hooks/useCommunityPermissions', () => ({
   useCommunityPermissions: () => acesso,
@@ -59,9 +77,10 @@ vi.mock('../../app/shellContext', () => ({
           classificationPoints: { win: 3, loss: 0 },
           recurrenceRule: { daysOfWeek: [2], time: '20:00', startDate: '2026-08-01' },
           createdAt: '2026-08-01T00:00:00.000Z',
+          ...fixture.championshipPatch,
         },
       ],
-      championshipTeams: [
+      championshipTeams: fixture.teamsOverride ?? [
         {
           id: 't1',
           championshipId: 'champ-1',
@@ -85,7 +104,7 @@ vi.mock('../../app/shellContext', () => ({
           playerIds: [],
         },
       ],
-      championshipRounds: [
+      championshipRounds: fixture.roundsOverride ?? [
         {
           id: 'r1',
           championshipId: 'champ-1',
@@ -146,10 +165,10 @@ vi.mock('../../app/shellContext', () => ({
       deleteChampionshipOnline: spies.deleteChampionshipOnline,
     },
     sess: {
-      teams: [],
-      games: [],
+      teams: fixture.sessionTeams,
+      games: fixture.games,
       pointEvents: [],
-      sessions: [
+      sessions: fixture.sessions ?? [
         { id: 's-live', communityId: 'comm-1', status: 'active' },
         { id: 's-done', communityId: 'comm-1', status: 'finished' },
       ],
@@ -178,6 +197,8 @@ vi.mock('../../app/shellContext', () => ({
         : { kind: 'anonymous' },
     },
     materializeChampionshipRound: spies.materializeChampionshipRound,
+    recordChampionshipRoundWalkover: spies.recordChampionshipRoundWalkover,
+    syncChampionshipPlayoffs: spies.syncChampionshipPlayoffs,
     openChampionshipRoundSession: spies.openChampionshipRoundSession,
     deleteChampionshipAggregate: spies.deleteChampionshipOnline,
   }),
@@ -209,8 +230,24 @@ describe('ChampionshipDetailView', () => {
       ok: true,
       value: { sessionId: 's-new' },
     });
+    spies.recordChampionshipRoundWalkover.mockReset();
+    spies.recordChampionshipRoundWalkover.mockResolvedValue({
+      ok: true,
+      value: { sessionId: 's-wo' },
+    });
+    spies.syncChampionshipPlayoffs.mockReset();
+    spies.syncChampionshipPlayoffs.mockResolvedValue({
+      ok: true,
+      value: { updated: true },
+    });
     spies.openChampionshipRoundSession.mockClear();
     realtimeSpy.mockClear();
+    fixture.championshipPatch = {};
+    fixture.roundsOverride = null;
+    fixture.teamsOverride = null;
+    fixture.sessionTeams = [];
+    fixture.games = [];
+    fixture.sessions = null;
     window.history.pushState({}, '', '/');
     acesso.canEditRules = true;
     sessaoMock.allowed = false;
@@ -435,5 +472,304 @@ describe('ChampionshipDetailView', () => {
 
     await user.click(screen.getByRole('button', { name: /excluir liga/i }));
     expect((await screen.findByRole('alert')).textContent).toMatch(/sem permissão para excluir/i);
+  });
+
+  describe('regulamento CBV, janela reserva, finais e W.O.', () => {
+    const regulation9Weeks = {
+      setTargets: [25, 25, 15],
+      tieBreakMethod: 'direct_3',
+      gamesPerWeek: 2,
+      slotTimes: ['20:00', '21:05'],
+      preventConsecutiveByes: true,
+      includeReserveSlot: true,
+      playoffs: { enabled: true, thirdPlace: true, final: true },
+      standingsRules: ['wins', 'classificationPoints', 'setAverage', 'pointAverage', 'headToHead'],
+      walkoverScore: { setsWon: 2, setPoints: 25 },
+    };
+
+    const points9Weeks = {
+      win: 3,
+      loss: 0,
+      win20: 3,
+      loss02: 0,
+      win21: 2,
+      loss12: 1,
+      walkoverWin: 3,
+      walkoverLoss: 0,
+    };
+
+    it('renderiza tabela CBV com V, Pts, Sets (SP/SC), SA (incluindo ∞), PP/PC e PA', () => {
+      fixture.championshipPatch = {
+        regulation: regulation9Weeks,
+        classificationPoints: points9Weeks,
+      };
+      fixture.sessionTeams = [
+        { id: 'st-1', championshipTeamId: 't1' },
+        { id: 'st-2', championshipTeamId: 't2' },
+        { id: 'st-3', championshipTeamId: 't3' },
+      ];
+      fixture.games = [
+        {
+          id: 'g1',
+          sessionId: 's1',
+          type: 'tournament',
+          sequenceNumber: 1,
+          round: 1,
+          stage: 'group',
+          groupId: null,
+          teamAId: 'st-1',
+          teamBId: 'st-2',
+          scoreA: 25,
+          scoreB: 15,
+          sets: [
+            { setNumber: 1, scoreA: 25, scoreB: 15 },
+            { setNumber: 2, scoreA: 25, scoreB: 10 },
+          ],
+          status: 'finished',
+          winnerTeamId: 'st-1',
+          startedAt: null,
+          pointIds: [],
+        },
+        {
+          id: 'g2',
+          sessionId: 's2',
+          type: 'tournament',
+          sequenceNumber: 1,
+          round: 2,
+          stage: 'group',
+          groupId: null,
+          teamAId: 'st-2',
+          teamBId: 'st-3',
+          scoreA: 15,
+          scoreB: 10,
+          sets: [
+            { setNumber: 1, scoreA: 25, scoreB: 20 },
+            { setNumber: 2, scoreA: 20, scoreB: 25 },
+            { setNumber: 3, scoreA: 15, scoreB: 10 },
+          ],
+          status: 'finished',
+          winnerTeamId: 'st-2',
+          startedAt: null,
+          pointIds: [],
+        },
+      ];
+
+      renderDetail();
+
+      expect(screen.getByText('Sets (SP/SC)')).toBeTruthy();
+      expect(screen.getByText('SA')).toBeTruthy();
+      expect(screen.getByText('Pontos (PP/PC)')).toBeTruthy();
+      expect(screen.getByText('PA')).toBeTruthy();
+      expect(screen.getByText('2/0')).toBeTruthy();
+      expect(screen.getByText('∞')).toBeTruthy();
+      expect(screen.getByText('50/25')).toBeTruthy();
+      expect(screen.getByText('2.00')).toBeTruthy();
+    });
+
+    it('exibe folgas da semana, janela reserva da Semana 8, Semana 9 aguardando e botão de atualizar finais', async () => {
+      fixture.championshipPatch = {
+        regulation: regulation9Weeks,
+        classificationPoints: points9Weeks,
+      };
+      fixture.teamsOverride = [
+        { id: 't1', championshipId: 'champ-1', name: 'Águias', playerIds: ['p1'] },
+        { id: 't2', championshipId: 'champ-1', name: 'Leões', playerIds: ['p2'] },
+        { id: 't3', championshipId: 'champ-1', name: 'Tigres', playerIds: [] },
+        { id: 't4', championshipId: 'champ-1', name: 'Lobos', playerIds: [] },
+      ];
+      fixture.sessionTeams = [
+        { id: 'st-1', championshipTeamId: 't1' },
+        { id: 'st-2', championshipTeamId: 't2' },
+        { id: 'st-3', championshipTeamId: 't3' },
+        { id: 'st-4', championshipTeamId: 't4' },
+      ];
+      fixture.sessions = [{ id: 's-g1', communityId: 'comm-1', status: 'finished' }];
+      fixture.games = [
+        {
+          id: 'g1',
+          sessionId: 's-g1',
+          type: 'tournament',
+          sequenceNumber: 1,
+          round: 8,
+          stage: 'group',
+          groupId: null,
+          teamAId: 'st-1',
+          teamBId: 'st-2',
+          scoreA: 25,
+          scoreB: 0,
+          sets: [
+            { setNumber: 1, scoreA: 25, scoreB: 0 },
+            { setNumber: 2, scoreA: 25, scoreB: 0 },
+          ],
+          status: 'walkover',
+          winnerTeamId: 'st-1',
+          startedAt: null,
+          pointIds: [],
+        },
+      ];
+      fixture.roundsOverride = [
+        {
+          id: 'r-w8-1',
+          championshipId: 'champ-1',
+          round: 8,
+          slotIndex: 1,
+          stage: 'group',
+          teamAId: 't1',
+          teamBId: 't2',
+          scheduledDate: '2026-09-22T20:00',
+          skipped: false,
+          sessionId: 's-g1',
+        },
+        {
+          id: 'r-w8-2',
+          championshipId: 'champ-1',
+          round: 8,
+          slotIndex: 2,
+          stage: 'reserve',
+          teamAId: null,
+          teamBId: null,
+          label: 'Janela reserva / Jogo das Estrelas',
+          scheduledDate: '2026-09-22T21:05',
+          skipped: false,
+        },
+        {
+          id: 'r-w9-1',
+          championshipId: 'champ-1',
+          round: 9,
+          slotIndex: 1,
+          stage: 'third_place',
+          teamAId: null,
+          teamBId: null,
+          seedA: 3,
+          seedB: 4,
+          label: 'Disputa de 3º Lugar',
+          scheduledDate: '2026-09-29T20:00',
+          skipped: false,
+        },
+        {
+          id: 'r-w9-2',
+          championshipId: 'champ-1',
+          round: 9,
+          slotIndex: 2,
+          stage: 'final',
+          teamAId: null,
+          teamBId: null,
+          seedA: 1,
+          seedB: 2,
+          label: 'Grande Final',
+          scheduledDate: '2026-09-29T21:05',
+          skipped: false,
+        },
+      ];
+
+      const user = userEvent.setup({ delay: null });
+      renderDetail();
+
+      await user.click(screen.getByRole('button', { name: /calendário de rodadas/i }));
+
+      expect(screen.getByText(/Semana 8 de 2/i)).toBeTruthy();
+      expect(screen.getByText(/Folga nesta semana: Tigres, Lobos/i)).toBeTruthy();
+      expect(screen.getByText('20h00')).toBeTruthy();
+      expect(screen.getByText('21h05')).toBeTruthy();
+      expect(screen.getByText('Janela reserva')).toBeTruthy();
+      expect(screen.getByText(/Não conta pontos na tabela da liga/i)).toBeTruthy();
+      expect(screen.queryByRole('button', { name: /jogar esta partida/i })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: /próxima semana/i }));
+
+      expect(screen.getByText('3º colocado')).toBeTruthy();
+      expect(screen.getByText('4º colocado')).toBeTruthy();
+      expect(screen.getByText('1º colocado')).toBeTruthy();
+      expect(screen.getByText('2º colocado')).toBeTruthy();
+      expect(screen.getAllByText(/Aguardando fase classificatória/i)).toHaveLength(2);
+      expect(screen.queryByRole('button', { name: /jogar esta partida/i })).toBeNull();
+
+      const btnAtualizar = screen.getByRole('button', { name: /atualizar confrontos da final/i });
+      expect(btnAtualizar).toHaveProperty('disabled', false);
+      await user.click(btnAtualizar);
+      expect(spies.syncChampionshipPlayoffs).toHaveBeenCalledWith('champ-1');
+    });
+
+    it('permite registrar W.O. em rodada aberta escolhendo a equipe vencedora', async () => {
+      fixture.championshipPatch = {
+        regulation: regulation9Weeks,
+        classificationPoints: points9Weeks,
+      };
+      fixture.roundsOverride = [
+        {
+          id: 'r-open',
+          championshipId: 'champ-1',
+          round: 1,
+          slotIndex: 1,
+          stage: 'group',
+          teamAId: 't1',
+          teamBId: 't2',
+          scheduledDate: '2026-08-04T20:00',
+          skipped: false,
+        },
+      ];
+
+      const user = userEvent.setup({ delay: null });
+      renderDetail();
+
+      await user.click(screen.getByRole('button', { name: /calendário de rodadas/i }));
+      await user.click(screen.getByRole('button', { name: /registrar w\.o\./i }));
+
+      const confirmar = screen.getByRole('button', {
+        name: /confirmar w\.o\. \(2×0 · 25×0 \/ 25×0\)/i,
+      });
+      expect(confirmar).toHaveProperty('disabled', true);
+
+      await user.click(screen.getByRole('button', { name: /leões/i }));
+      expect(confirmar).toHaveProperty('disabled', false);
+
+      await user.click(confirmar);
+      expect(spies.recordChampionshipRoundWalkover).toHaveBeenCalledWith('r-open', 't2');
+    });
+
+    it('aba Governança exclui janela reserva do select de rodadas e oferece atalho para preenchê-la na nova data', async () => {
+      fixture.championshipPatch = {
+        regulation: regulation9Weeks,
+        classificationPoints: points9Weeks,
+      };
+      fixture.roundsOverride = [
+        {
+          id: 'r-open',
+          championshipId: 'champ-1',
+          round: 1,
+          slotIndex: 1,
+          stage: 'group',
+          teamAId: 't1',
+          teamBId: 't2',
+          scheduledDate: '2026-08-04T20:00',
+          skipped: false,
+        },
+        {
+          id: 'r-res-8',
+          championshipId: 'champ-1',
+          round: 8,
+          slotIndex: 2,
+          stage: 'reserve',
+          teamAId: null,
+          teamBId: null,
+          label: 'Janela reserva / Jogo das Estrelas',
+          scheduledDate: '2026-09-22T21:05',
+          skipped: false,
+        },
+      ];
+
+      const user = userEvent.setup({ delay: null });
+      renderDetail();
+
+      await user.click(screen.getByRole('button', { name: /governança/i }));
+
+      const rodadaSelect = screen.getByLabelText(/^rodada$/i) as HTMLSelectElement;
+      expect(Array.from(rodadaSelect.options).map((o) => o.value)).toEqual(['', 'r-open']);
+
+      await user.click(screen.getByRole('button', { name: /usar janela reserva da semana 8/i }));
+      expect((screen.getByLabelText(/nova data/i) as HTMLInputElement).value).toBe(
+        '2026-09-22T21:05',
+      );
+    });
   });
 });

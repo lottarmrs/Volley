@@ -1,12 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { Championship, ChampionshipRound, ChampionshipTeam } from '../../types';
+import type {
+  Championship,
+  ChampionshipRequest,
+  ChampionshipRound,
+  ChampionshipTeam,
+} from '../../types';
 import {
+  createChampionshipCloudService,
   mapChampionshipRoundToDb,
   mapChampionshipTeamToDb,
   mapChampionshipToDb,
   mapDbToChampionship,
+  mapDbToChampionshipRequest,
   mapDbToChampionshipRound,
   mapDbToChampionshipTeam,
 } from './championshipCloudService';
@@ -196,7 +203,480 @@ test('championship cloud service calls supabase against the expected tables and 
   assert.match(source, /\.from\('championships'\)/);
   assert.match(source, /\.from\('championship_teams'\)/);
   assert.match(source, /\.from\('championship_rounds'\)/);
+  assert.match(source, /\.from\('championship_requests'\)/);
   assert.match(source, /onConflict:\s*'id'/);
   assert.match(source, /onConflict:\s*'championship_id,local_id'/);
   assert.match(source, /\.eq\('championship_id', championshipCloudId\)/);
+  assert.doesNotMatch(source, /linkRoundToSession[\s\S]*?\.from\('championship_rounds'\)\.update/);
+});
+
+type QueryCall = {
+  table: string;
+  op: 'select' | 'update';
+  patch?: Record<string, unknown>;
+  filters: Array<{ method: string; args: unknown[] }>;
+};
+
+type RpcCall = {
+  fn: string;
+  params: Record<string, unknown>;
+};
+
+function createFakeClient(options?: {
+  queryData?: Record<string, unknown[]>;
+  queryErrors?: Record<string, Error | null>;
+  rpcData?: Record<string, unknown>;
+  rpcErrors?: Record<string, Error | null>;
+}) {
+  const queryCalls: QueryCall[] = [];
+  const rpcCalls: RpcCall[] = [];
+
+  const client = {
+    from(table: string) {
+      const entry: QueryCall = { table, op: 'select', filters: [] };
+      queryCalls.push(entry);
+
+      const resolveQuery = () =>
+        Promise.resolve({
+          data: options?.queryData?.[table] ?? [],
+          error: options?.queryErrors?.[table] ?? null,
+        });
+
+      const chain: Record<string, unknown> = {
+        select() {
+          entry.op = 'select';
+          return chain;
+        },
+        update(patch: Record<string, unknown>) {
+          entry.op = 'update';
+          entry.patch = patch;
+          return chain;
+        },
+        eq(col: string, val: unknown) {
+          entry.filters.push({ method: 'eq', args: [col, val] });
+          return chain;
+        },
+        in(col: string, val: unknown[]) {
+          entry.filters.push({ method: 'in', args: [col, val] });
+          return chain;
+        },
+        is(col: string, val: unknown) {
+          entry.filters.push({ method: 'is', args: [col, val] });
+          return chain;
+        },
+        then(onFulfilled: (v: unknown) => unknown, onRejected?: (e: unknown) => unknown) {
+          return resolveQuery().then(onFulfilled, onRejected);
+        },
+      };
+
+      return chain;
+    },
+    async rpc(fn: string, params: Record<string, unknown>) {
+      rpcCalls.push({ fn, params });
+      return {
+        data: options?.rpcData?.[fn] ?? null,
+        error: options?.rpcErrors?.[fn] ?? null,
+      };
+    },
+  };
+
+  return { client, queryCalls, rpcCalls };
+}
+
+test('mapChampionshipTeamToDb and mapDbToChampionshipTeam round-trip captainPlayerId and courtPositions', () => {
+  const teamWithGovernance: ChampionshipTeam = {
+    ...championshipTeam,
+    captainPlayerId: 'player-1',
+    courtPositions: { 'player-1': 1, 'player-2': 'reserva' },
+  };
+
+  const db = mapChampionshipTeamToDb(teamWithGovernance, 'cloud-champ-1');
+  assert.equal(db.captain_player_id, 'player-1');
+  assert.deepEqual(db.court_positions, { 'player-1': 1, 'player-2': 'reserva' });
+
+  db.id = 'cloud-team-1';
+  const mapped = mapDbToChampionshipTeam(db);
+  assert.equal(mapped.captainPlayerId, 'player-1');
+  assert.deepEqual(mapped.courtPositions, { 'player-1': 1, 'player-2': 'reserva' });
+
+  const dbEmpty = mapChampionshipTeamToDb(championshipTeam, 'cloud-champ-1');
+  assert.equal(dbEmpty.captain_player_id, null);
+  assert.deepEqual(dbEmpty.court_positions, {});
+
+  dbEmpty.id = 'cloud-team-1';
+  const mappedEmpty = mapDbToChampionshipTeam(dbEmpty);
+  assert.equal(mappedEmpty.captainPlayerId, undefined);
+  assert.equal(mappedEmpty.courtPositions, undefined);
+});
+
+test('mapDbToChampionshipRequest maps all request fields cleanly', () => {
+  const db = {
+    id: 'req-1',
+    championship_id: 'champ-1',
+    kind: 'reschedule_round',
+    status: 'accepted',
+    requested_by_player_id: 'player-1',
+    requested_by_user_id: 'user-1',
+    requested_by_team_id: 'team-1',
+    round_id: 'round-1',
+    proposed_date: '2026-09-01T20:00:00.000Z',
+    accepted_by_captain_id: 'player-2',
+    proposed_team_name: null,
+    approved_by_user_id: 'admin-1',
+    created_at: '2026-08-20T10:00:00.000Z',
+    updated_at: '2026-08-21T10:00:00.000Z',
+  };
+
+  const mapped: ChampionshipRequest = mapDbToChampionshipRequest(db);
+  assert.deepEqual(mapped, {
+    id: 'req-1',
+    championshipId: 'champ-1',
+    kind: 'reschedule_round',
+    status: 'accepted',
+    requestedByPlayerId: 'player-1',
+    requestedByTeamId: 'team-1',
+    roundId: 'round-1',
+    proposedDate: '2026-09-01T20:00:00.000Z',
+    acceptedByCaptainId: 'player-2',
+    proposedTeamName: undefined,
+    approvedByAdminId: 'admin-1',
+    createdAt: '2026-08-20T10:00:00.000Z',
+    updatedAt: '2026-08-21T10:00:00.000Z',
+  });
+
+  const renameMapped = mapDbToChampionshipRequest({
+    id: 'req-2',
+    championship_id: 'champ-1',
+    kind: 'rename_team',
+    status: 'pending',
+    requested_by_player_id: null,
+    requested_by_user_id: 'user-admin',
+    requested_by_team_id: 'team-1',
+    round_id: null,
+    proposed_date: null,
+    accepted_by_captain_id: null,
+    proposed_team_name: 'Novo Nome',
+    approved_by_user_id: null,
+    created_at: '2026-08-20T10:00:00.000Z',
+    updated_at: '2026-08-20T10:00:00.000Z',
+  });
+  assert.equal(renameMapped.requestedByPlayerId, 'user-admin');
+  assert.equal(renameMapped.proposedTeamName, 'Novo Nome');
+  assert.equal(renameMapped.roundId, undefined);
+  assert.equal(renameMapped.proposedDate, undefined);
+  assert.equal(renameMapped.acceptedByCaptainId, undefined);
+  assert.equal(renameMapped.approvedByAdminId, undefined);
+});
+
+test('fetchAllTeams, fetchAllRounds and fetchAllRequests return [] without querying when ids are empty', async () => {
+  const { client, queryCalls } = createFakeClient();
+  const service = createChampionshipCloudService(client as never);
+
+  assert.deepEqual(await service.fetchAllTeams([]), []);
+  assert.deepEqual(await service.fetchAllRounds([]), []);
+  assert.deepEqual(await service.fetchAllRequests([]), []);
+  assert.equal(queryCalls.length, 0);
+});
+
+test('batch reads query active rows with expected filters and map results', async () => {
+  const { client, queryCalls } = createFakeClient({
+    queryData: {
+      championships: [
+        {
+          ...mapChampionshipToDb(championship, 'owner-1'),
+          id: 'cloud-champ-1',
+        },
+      ],
+      championship_teams: [
+        {
+          ...mapChampionshipTeamToDb(championshipTeam, 'cloud-champ-1'),
+          id: 'cloud-team-1',
+          captain_player_id: 'player-1',
+          court_positions: { 'player-1': 1 },
+        },
+      ],
+      championship_rounds: [
+        {
+          ...mapChampionshipRoundToDb(championshipRound, 'cloud-champ-1', 't-a', 't-b'),
+          id: 'cloud-round-1',
+        },
+      ],
+      championship_requests: [
+        {
+          id: 'req-1',
+          championship_id: 'cloud-champ-1',
+          kind: 'rename_team',
+          status: 'pending',
+          requested_by_player_id: 'player-1',
+          requested_by_team_id: 'cloud-team-1',
+          proposed_team_name: 'Novos Aces',
+          created_at: '2026-08-20T10:00:00.000Z',
+          updated_at: '2026-08-20T10:00:00.000Z',
+        },
+      ],
+    },
+  });
+  const service = createChampionshipCloudService(client as never);
+
+  const champs = await service.fetchAllActive();
+  const teams = await service.fetchAllTeams(['cloud-champ-1']);
+  const rounds = await service.fetchAllRounds(['cloud-champ-1']);
+  const requests = await service.fetchAllRequests(['cloud-champ-1']);
+
+  assert.equal(champs.length, 1);
+  assert.equal(champs[0].cloudId, 'cloud-champ-1');
+  assert.equal(teams.length, 1);
+  assert.equal(teams[0].captainPlayerId, 'player-1');
+  assert.deepEqual(teams[0].courtPositions, { 'player-1': 1 });
+  assert.equal(rounds.length, 1);
+  assert.equal(rounds[0].cloudId, 'cloud-round-1');
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].proposedTeamName, 'Novos Aces');
+
+  assert.deepEqual(queryCalls[0].filters, [{ method: 'is', args: ['deleted_at', null] }]);
+  assert.deepEqual(queryCalls[1].filters, [
+    { method: 'in', args: ['championship_id', ['cloud-champ-1']] },
+    { method: 'is', args: ['deleted_at', null] },
+  ]);
+  assert.deepEqual(queryCalls[2].filters, [
+    { method: 'in', args: ['championship_id', ['cloud-champ-1']] },
+    { method: 'is', args: ['deleted_at', null] },
+  ]);
+  assert.deepEqual(queryCalls[3].filters, [
+    { method: 'in', args: ['championship_id', ['cloud-champ-1']] },
+  ]);
+});
+
+test('softDeleteChampionship marks deleted_at across championships, teams and rounds', async () => {
+  const { client, queryCalls } = createFakeClient();
+  const service = createChampionshipCloudService(client as never);
+
+  await service.softDeleteChampionship('cloud-champ-1');
+
+  assert.equal(queryCalls.length, 3);
+  assert.equal(queryCalls[0].table, 'championships');
+  assert.equal(queryCalls[0].op, 'update');
+  assert.equal(typeof queryCalls[0].patch?.deleted_at, 'string');
+  assert.deepEqual(queryCalls[0].filters, [{ method: 'eq', args: ['id', 'cloud-champ-1'] }]);
+
+  assert.equal(queryCalls[1].table, 'championship_teams');
+  assert.equal(queryCalls[1].op, 'update');
+  assert.equal(typeof queryCalls[1].patch?.deleted_at, 'string');
+  assert.deepEqual(queryCalls[1].filters, [
+    { method: 'eq', args: ['championship_id', 'cloud-champ-1'] },
+  ]);
+
+  assert.equal(queryCalls[2].table, 'championship_rounds');
+  assert.equal(queryCalls[2].op, 'update');
+  assert.equal(typeof queryCalls[2].patch?.deleted_at, 'string');
+  assert.deepEqual(queryCalls[2].filters, [
+    { method: 'eq', args: ['championship_id', 'cloud-champ-1'] },
+  ]);
+});
+
+test('setRoundSkipped updates skipped and updated_at on championship_rounds', async () => {
+  const { client, queryCalls } = createFakeClient();
+  const service = createChampionshipCloudService(client as never);
+
+  await service.setRoundSkipped('cloud-round-1', true);
+
+  assert.equal(queryCalls.length, 1);
+  assert.equal(queryCalls[0].table, 'championship_rounds');
+  assert.equal(queryCalls[0].op, 'update');
+  assert.equal(queryCalls[0].patch?.skipped, true);
+  assert.equal(typeof queryCalls[0].patch?.updated_at, 'string');
+  assert.deepEqual(queryCalls[0].filters, [{ method: 'eq', args: ['id', 'cloud-round-1'] }]);
+});
+
+test('RPC wrappers pass exact SQL parameter names and map returned rows', async () => {
+  const roundRow = {
+    ...mapChampionshipRoundToDb(championshipRound, 'cloud-champ-1', 't-a', 't-b'),
+    id: 'cloud-round-1',
+    session_id: 'cloud-session-1',
+    scheduled_date: '2026-09-10T20:00:00.000Z',
+  };
+  const teamRow = {
+    ...mapChampionshipTeamToDb(championshipTeam, 'cloud-champ-1'),
+    id: 'cloud-team-1',
+    captain_player_id: 'player-1',
+    court_positions: { 'player-1': 4 },
+  };
+  const reqRow = {
+    id: 'req-1',
+    championship_id: 'cloud-champ-1',
+    kind: 'reschedule_round',
+    status: 'pending',
+    requested_by_player_id: 'player-1',
+    requested_by_team_id: 'cloud-team-1',
+    round_id: 'cloud-round-1',
+    proposed_date: '2026-09-15T20:00:00.000Z',
+    created_at: '2026-08-20T10:00:00.000Z',
+    updated_at: '2026-08-20T10:00:00.000Z',
+  };
+
+  const { client, queryCalls, rpcCalls } = createFakeClient({
+    rpcData: {
+      link_championship_round_to_session: roundRow,
+      reschedule_championship_round: roundRow,
+      set_championship_team_court_positions: teamRow,
+      create_championship_request: reqRow,
+      respond_championship_request: {
+        ...reqRow,
+        status: 'accepted',
+        accepted_by_captain_id: 'p-2',
+      },
+      decide_championship_request: { ...reqRow, status: 'approved', approved_by_user_id: 'adm-1' },
+    },
+  });
+  const service = createChampionshipCloudService(client as never);
+
+  await service.linkRoundToSession('cloud-round-1', 'cloud-session-1');
+  const rescheduled = await service.rescheduleRound('cloud-round-1', '2026-09-10T20:00:00.000Z');
+  const teamWithCourt = await service.setTeamCourtPositions('cloud-team-1', { 'player-1': 4 });
+  const created = await service.createRequest({
+    championshipCloudId: 'cloud-champ-1',
+    kind: 'reschedule_round',
+    requestedByTeamCloudId: 'cloud-team-1',
+    roundCloudId: 'cloud-round-1',
+    proposedDate: '2026-09-15T20:00:00.000Z',
+  });
+  const responded = await service.respondRequest('req-1', 'accept');
+  const decided = await service.decideRequest('req-1', 'approve');
+
+  assert.equal(queryCalls.length, 0);
+  assert.deepEqual(rpcCalls, [
+    {
+      fn: 'link_championship_round_to_session',
+      params: { p_round_id: 'cloud-round-1', p_session_id: 'cloud-session-1' },
+    },
+    {
+      fn: 'reschedule_championship_round',
+      params: {
+        p_round_id: 'cloud-round-1',
+        p_scheduled_date: '2026-09-10T20:00:00.000Z',
+      },
+    },
+    {
+      fn: 'set_championship_team_court_positions',
+      params: { p_team_id: 'cloud-team-1', p_court_positions: { 'player-1': 4 } },
+    },
+    {
+      fn: 'create_championship_request',
+      params: {
+        p_championship_id: 'cloud-champ-1',
+        p_kind: 'reschedule_round',
+        p_requested_by_team_id: 'cloud-team-1',
+        p_round_id: 'cloud-round-1',
+        p_proposed_date: '2026-09-15T20:00:00.000Z',
+        p_proposed_team_name: null,
+      },
+    },
+    {
+      fn: 'respond_championship_request',
+      params: { p_request_id: 'req-1', p_action: 'accept' },
+    },
+    {
+      fn: 'decide_championship_request',
+      params: { p_request_id: 'req-1', p_action: 'approve' },
+    },
+  ]);
+
+  assert.equal(rescheduled.scheduledDate, '2026-09-10T20:00:00.000Z');
+  assert.deepEqual(teamWithCourt.courtPositions, { 'player-1': 4 });
+  assert.equal(created.id, 'req-1');
+  assert.equal(responded.status, 'accepted');
+  assert.equal(responded.acceptedByCaptainId, 'p-2');
+  assert.equal(decided.status, 'approved');
+  assert.equal(decided.approvedByAdminId, 'adm-1');
+});
+
+test('all 6 RPC wrappers throw when Supabase returns an error', async () => {
+  const err = new Error('RPC failed');
+  const { client } = createFakeClient({
+    rpcErrors: {
+      link_championship_round_to_session: err,
+      reschedule_championship_round: err,
+      set_championship_team_court_positions: err,
+      create_championship_request: err,
+      respond_championship_request: err,
+      decide_championship_request: err,
+    },
+  });
+  const service = createChampionshipCloudService(client as never);
+
+  await assert.rejects(() => service.linkRoundToSession('r1', 's1'), /RPC failed/);
+  await assert.rejects(
+    () => service.rescheduleRound('r1', '2026-09-10T20:00:00.000Z'),
+    /RPC failed/,
+  );
+  await assert.rejects(() => service.setTeamCourtPositions('t1', { p1: 1 }), /RPC failed/);
+  await assert.rejects(
+    () =>
+      service.createRequest({
+        championshipCloudId: 'c1',
+        kind: 'rename_team',
+        requestedByTeamCloudId: 't1',
+        proposedTeamName: 'Novo',
+      }),
+    /RPC failed/,
+  );
+  await assert.rejects(() => service.respondRequest('req-1', 'reject'), /RPC failed/);
+  await assert.rejects(() => service.decideRequest('req-1', 'reject'), /RPC failed/);
+});
+
+test('createRequest sends null defaults for rename_team optional params and query errors propagate', async () => {
+  const { client, rpcCalls } = createFakeClient({
+    rpcData: {
+      create_championship_request: {
+        id: 'req-rename',
+        championship_id: 'c1',
+        kind: 'rename_team',
+        status: 'pending',
+        requested_by_player_id: 'p1',
+        requested_by_team_id: 't1',
+        proposed_team_name: 'Aces',
+        created_at: '2026-08-20T10:00:00.000Z',
+        updated_at: '2026-08-20T10:00:00.000Z',
+      },
+    },
+  });
+  const service = createChampionshipCloudService(client as never);
+  const created = await service.createRequest({
+    championshipCloudId: 'c1',
+    kind: 'rename_team',
+    requestedByTeamCloudId: 't1',
+    proposedTeamName: 'Aces',
+  });
+
+  assert.equal(created.proposedTeamName, 'Aces');
+  assert.deepEqual(rpcCalls[0], {
+    fn: 'create_championship_request',
+    params: {
+      p_championship_id: 'c1',
+      p_kind: 'rename_team',
+      p_requested_by_team_id: 't1',
+      p_round_id: null,
+      p_proposed_date: null,
+      p_proposed_team_name: 'Aces',
+    },
+  });
+
+  const dbErr = new Error('DB query failed');
+  const failing = createChampionshipCloudService(
+    createFakeClient({
+      queryErrors: {
+        championships: dbErr,
+        championship_teams: dbErr,
+        championship_rounds: dbErr,
+        championship_requests: dbErr,
+      },
+    }).client as never,
+  );
+
+  await assert.rejects(() => failing.fetchAllActive(), /DB query failed/);
+  await assert.rejects(() => failing.fetchAllTeams(['c1']), /DB query failed/);
+  await assert.rejects(() => failing.fetchAllRounds(['c1']), /DB query failed/);
+  await assert.rejects(() => failing.fetchAllRequests(['c1']), /DB query failed/);
+  await assert.rejects(() => failing.softDeleteChampionship('c1'), /DB query failed/);
+  await assert.rejects(() => failing.setRoundSkipped('r1', false), /DB query failed/);
 });
